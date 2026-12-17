@@ -206,23 +206,22 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
       descriptionMode={descriptionMode}
       grouped={grouped}
     >
-      <div className="flex items-center space-x-1">
+      <div className="flex items-center">
         <div className="relative" ref={dropdownRef}>
           <button
             type="button"
-            className={`px-2 py-1 text-sm font-semibold bg-wash border border-line-strong rounded min-w-[200px] text-start flex items-center justify-between transition-all duration-150 ${
+            className={`-me-2 px-2 py-[4px] text-sm text-ink-2 rounded-[7px] max-w-[300px] text-start flex items-center justify-between focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
               isUpdating("selected_language")
                 ? "opacity-50 cursor-not-allowed"
-                : "hover:bg-logo-primary/10 cursor-pointer hover:border-logo-primary"
+                : "hover:bg-wash hover:text-text cursor-pointer"
             }`}
             onClick={handleToggle}
             disabled={isUpdating("selected_language")}
           >
             <span className="truncate">{selectedLanguageName}</span>
             <svg
-              className={`w-4 h-4 ms-2 transition-transform duration-200 ${
-                isOpen ? "transform rotate-180" : ""
-              }`}
+              className="ms-[6px] h-[14px] w-[14px] shrink-0 text-ink-3"
+              aria-hidden="true"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -231,15 +230,15 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeWidth={2}
-                d="M19 9l-7 7-7-7"
+                d="M8 9l4-4 4 4M8 15l4 4 4-4"
               />
             </svg>
           </button>
 
           {isOpen && !isUpdating("selected_language") && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-background border border-line-strong rounded shadow-lg z-50 max-h-60 overflow-hidden">
+            <div className="absolute top-full end-0 w-[240px] mt-1 bg-card border border-line rounded-[10px] shadow-lg z-50 max-h-60 overflow-hidden">
               {/* Search input */}
-              <div className="p-2 border-b border-line-strong">
+              <div className="p-2 border-b border-line">
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -316,8 +315,8 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
                         type="button"
                         className={`w-full px-2 py-1 text-sm text-start transition-colors duration-150 ${
                           selectedLanguage === language.value
-                            ? "bg-logo-primary/20 text-logo-primary font-semibold"
-                            : "hover:bg-logo-primary/10"
+                            ? "bg-wash font-medium"
+                            : "hover:bg-wash"
                         }`}
                         onClick={() => handleLanguageSelect(language.value)}
                       >

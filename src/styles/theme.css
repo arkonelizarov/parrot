@@ -1,8 +1,10 @@
-/* Handy Colors: every color the app uses comes from here. Pick by job:
+/* Say colors: every color the app uses comes from here. Pick by job:
  * greys (ink-2, ink-3, line-strong, line, wash) for text, edges and fills;
- * logo-primary / background-ui for brand and primary actions; plum for keys
- * and picks (onboarding); moss / warning / error (+ -wash) for status.
- * demo-*, wordmark and mascot are illustration, not UI.
+ * background for the window, card for anything that sits on it, sidebar for
+ * the source list; logo-primary / background-ui (system blue) for links and
+ * primary actions; rec for live recording; plum for keys and picks
+ * (onboarding); moss / warning / error (+ -wash) for status.
+ * demo-* and brand (the app icon) are illustration, not UI.
  *
  * Tokens using color-mix() need a precomputed copy in the @supports block at
  * the end; `bun run check:color-fallbacks` verifies it.
@@ -12,14 +14,22 @@
   /* Palette source of truth. Each themed color is defined once as a
      light/dark pair; the active tokens below and the `data-theme` overrides
      in App.css reference these, so a hex value lives in exactly one place. */
-  --light-color-text: #0f0f0f;
-  --light-color-background: #fbfbfb;
-  --light-color-logo-primary: #faa2ca;
-  --light-color-logo-stroke: #382731;
+  --light-color-text: #1c1c1e;
+  --light-color-background: #f6f6f7;
+  --light-color-card: #ffffff;
+  --light-color-sidebar: #e9e9ec;
+  --light-color-logo-primary: #0064dc;
+  --light-color-logo-stroke: #1c1c1e;
 
-  --dark-color-text: #fbfbfb;
-  --dark-color-background: #2c2b29;
-  --dark-color-logo-primary: #f28cbb;
+  --dark-color-text: #f2f2f4;
+  --dark-color-background: #1f1f21;
+  --dark-color-card: #2a2a2d;
+  --dark-color-sidebar: #2b2b2e;
+  --dark-color-logo-primary: #5aa9ff;
+
+  /* Live recording: the dot on the overlay. */
+  --light-color-rec: #d93a2f;
+  --dark-color-rec: #ff6257;
 
   /* Status colors. Each has a -wash tint below. */
   --light-color-warning: #d97706;
@@ -27,7 +37,7 @@
   --dark-color-warning: #fbbf24;
   --dark-color-error: #f87171;
 
-  /* Success. Pink already means "recording", so it gets its own hue. */
+  /* Success. */
   --light-color-moss: #2f7d5b;
   --dark-color-moss: #86c9a4;
 
@@ -36,7 +46,7 @@
   --dark-color-plum: var(--dark-color-text);
 
   /* Demo's drawn app window. */
-  --light-color-demo-window: var(--light-color-background);
+  --light-color-demo-window: var(--light-color-card);
   --dark-color-demo-window: color-mix(
     in srgb,
     #fff 4%,
@@ -50,40 +60,12 @@
   --dark-color-demo-alu-hi: #5a585d;
   --light-color-demo-alu-lo: #cdccd1;
   --dark-color-demo-alu-lo: #3b3a3e;
-  --light-demo-wallpaper:
-    radial-gradient(
-      110% 80% at 90% 105%,
-      color-mix(in srgb, var(--light-color-logo-primary) 50%, #fbfbfb) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      90% 80% at 5% -5%,
-      color-mix(in srgb, #c7b9ef 55%, #fbfbfb) 0%,
-      transparent 62%
-    ),
-    color-mix(in srgb, #e9e1f3 60%, #fbfbfb);
-  --dark-demo-wallpaper:
-    radial-gradient(
-      110% 80% at 90% 105%,
-      color-mix(in srgb, var(--dark-color-logo-primary) 26%, #1b1719) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      90% 80% at 5% -5%,
-      color-mix(in srgb, #7c68c0 38%, #1b1719) 0%,
-      transparent 62%
-    ),
-    #1f1a1e;
+  --light-demo-wallpaper: #d5dbe6;
+  --dark-demo-wallpaper: #17191d;
 
-  /* The wordmark. Dark mode outlines it in white to cut down on pinks. */
-  --light-color-wordmark: var(--light-color-logo-primary);
-  --light-color-wordmark-stroke: var(--light-color-logo-stroke);
-  --dark-color-wordmark: var(--dark-color-logo-primary);
-  --dark-color-wordmark-stroke: var(--dark-color-text);
-
-  /* Mascot outline and face; dark mode uses the background, not muddy plum. */
-  --light-color-mascot-line: var(--light-color-logo-stroke);
-  --dark-color-mascot-line: var(--dark-color-background);
+  /* The app icon: the same in light and dark. */
+  --color-brand: #d0ff00;
+  --color-brand-ink: #000;
 
   /* Demo's recording pill ring and shadow. */
   --light-demo-pill-shadow:
@@ -127,13 +109,16 @@
   );
 
   /* Tokens that do not change between light and dark */
-  --color-background-ui: #da5893;
+  --color-background-ui: #0a6ee6;
   --color-mid-gray: #808080;
 
   /* Active palette — defaults to light, follows the OS via the media query
      below, or is forced by `data-theme` (see the overrides below). */
   --color-text: var(--light-color-text);
   --color-background: var(--light-color-background);
+  --color-card: var(--light-color-card);
+  --color-sidebar: var(--light-color-sidebar);
+  --color-rec: var(--light-color-rec);
   --color-logo-primary: var(--light-color-logo-primary);
   --color-warning: var(--light-color-warning);
   --color-error: var(--light-color-error);
@@ -145,9 +130,6 @@
   --color-demo-alu-hi: var(--light-color-demo-alu-hi);
   --color-demo-alu-lo: var(--light-color-demo-alu-lo);
   --demo-wallpaper: var(--light-demo-wallpaper);
-  --color-wordmark: var(--light-color-wordmark);
-  --color-wordmark-stroke: var(--light-color-wordmark-stroke);
-  --color-mascot-line: var(--light-color-mascot-line);
   --color-moss-wash: var(--light-color-moss-wash);
   --color-warning-wash: var(--light-color-warning-wash);
   --color-error-wash: var(--light-color-error-wash);
@@ -172,6 +154,9 @@
   :root {
     --color-text: var(--dark-color-text);
     --color-background: var(--dark-color-background);
+    --color-card: var(--dark-color-card);
+    --color-sidebar: var(--dark-color-sidebar);
+    --color-rec: var(--dark-color-rec);
     --color-logo-primary: var(--dark-color-logo-primary);
     --color-warning: var(--dark-color-warning);
     --color-error: var(--dark-color-error);
@@ -183,9 +168,6 @@
     --color-demo-alu-hi: var(--dark-color-demo-alu-hi);
     --color-demo-alu-lo: var(--dark-color-demo-alu-lo);
     --demo-wallpaper: var(--dark-demo-wallpaper);
-    --color-wordmark: var(--dark-color-wordmark);
-    --color-wordmark-stroke: var(--dark-color-wordmark-stroke);
-    --color-mascot-line: var(--dark-color-mascot-line);
     --color-moss-wash: var(--dark-color-moss-wash);
     --color-warning-wash: var(--dark-color-warning-wash);
     --color-error-wash: var(--dark-color-error-wash);
@@ -196,7 +178,7 @@
  * Explicit theme override, driven by the `theme` setting via
  * `document.documentElement.dataset.theme`. When set, the higher-specificity
  * attribute selectors win over the `prefers-color-scheme` media query above,
- * so a user can keep Handy light or dark regardless of the OS setting.
+ * so a user can keep Say light or dark regardless of the OS setting.
  * `system` (or no attribute) leaves the OS in charge.
  *
  * Lives here (not in App.css) so every window that imports the shared palette —
@@ -205,6 +187,9 @@
 :root[data-theme="light"] {
   --color-text: var(--light-color-text);
   --color-background: var(--light-color-background);
+  --color-card: var(--light-color-card);
+  --color-sidebar: var(--light-color-sidebar);
+  --color-rec: var(--light-color-rec);
   --color-logo-primary: var(--light-color-logo-primary);
   --color-warning: var(--light-color-warning);
   --color-error: var(--light-color-error);
@@ -216,9 +201,6 @@
   --color-demo-alu-hi: var(--light-color-demo-alu-hi);
   --color-demo-alu-lo: var(--light-color-demo-alu-lo);
   --demo-wallpaper: var(--light-demo-wallpaper);
-  --color-wordmark: var(--light-color-wordmark);
-  --color-wordmark-stroke: var(--light-color-wordmark-stroke);
-  --color-mascot-line: var(--light-color-mascot-line);
   --color-moss-wash: var(--light-color-moss-wash);
   --color-warning-wash: var(--light-color-warning-wash);
   --color-error-wash: var(--light-color-error-wash);
@@ -227,6 +209,9 @@
 :root[data-theme="dark"] {
   --color-text: var(--dark-color-text);
   --color-background: var(--dark-color-background);
+  --color-card: var(--dark-color-card);
+  --color-sidebar: var(--dark-color-sidebar);
+  --color-rec: var(--dark-color-rec);
   --color-logo-primary: var(--dark-color-logo-primary);
   --color-warning: var(--dark-color-warning);
   --color-error: var(--dark-color-error);
@@ -238,9 +223,6 @@
   --color-demo-alu-hi: var(--dark-color-demo-alu-hi);
   --color-demo-alu-lo: var(--dark-color-demo-alu-lo);
   --demo-wallpaper: var(--dark-demo-wallpaper);
-  --color-wordmark: var(--dark-color-wordmark);
-  --color-wordmark-stroke: var(--dark-color-wordmark-stroke);
-  --color-mascot-line: var(--dark-color-mascot-line);
   --color-moss-wash: var(--dark-color-moss-wash);
   --color-warning-wash: var(--dark-color-warning-wash);
   --color-error-wash: var(--dark-color-error-wash);
@@ -251,23 +233,17 @@
    `transparent` is the color at that alpha. */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
   :root {
-    --dark-color-demo-window: #343332;
-    --light-demo-wallpaper:
-      radial-gradient(110% 80% at 90% 105%, #fbcfe3 0%, transparent 60%),
-      radial-gradient(90% 80% at 5% -5%, #ded7f4 0%, transparent 62%), #f0ebf6;
-    --dark-demo-wallpaper:
-      radial-gradient(110% 80% at 90% 105%, #533543 0%, transparent 60%),
-      radial-gradient(90% 80% at 5% -5%, #403658 0%, transparent 62%), #1f1a1e;
+    --dark-color-demo-window: #28282a;
     --light-demo-pill-shadow:
-      0 0 0 1px rgba(218, 88, 147, 0.16), 0 10px 26px -10px rgba(0, 0, 0, 0.35);
+      0 0 0 1px rgba(10, 110, 230, 0.16), 0 10px 26px -10px rgba(0, 0, 0, 0.35);
     --dark-demo-pill-shadow:
-      0 0 0 1px rgba(242, 140, 187, 0.2), 0 10px 26px -10px rgba(0, 0, 0, 0.6);
-    --light-color-moss-wash: #e3ece8;
-    --dark-color-moss-wash: #39413a;
-    --light-color-warning-wash: #f7ebde;
-    --dark-color-warning-wash: #494028;
-    --light-color-error-wash: #f7e1e1;
-    --dark-color-error-wash: #493533;
+      0 0 0 1px rgba(90, 169, 255, 0.2), 0 10px 26px -10px rgba(0, 0, 0, 0.6);
+    --light-color-moss-wash: #dee7e4;
+    --dark-color-moss-wash: #2d3733;
+    --light-color-warning-wash: #f3e7da;
+    --dark-color-warning-wash: #3e3521;
+    --light-color-error-wash: #f3dddd;
+    --dark-color-error-wash: #3d2a2c;
 
     --color-line-strong: rgba(128, 128, 128, 0.8);
     --color-line: rgba(128, 128, 128, 0.2);
@@ -275,12 +251,12 @@
 
     /* These follow --color-text / --color-plum, so they need a light/dark
        pair and the same theme switching as the tokens above. */
-    --light-color-ink-2: rgba(15, 15, 15, 0.6);
-    --dark-color-ink-2: rgba(251, 251, 251, 0.6);
-    --light-color-plum-pick: rgba(56, 39, 49, 0.6);
-    --dark-color-plum-pick: rgba(251, 251, 251, 0.6);
-    --light-color-plum-faint: rgba(56, 39, 49, 0.22);
-    --dark-color-plum-faint: rgba(251, 251, 251, 0.22);
+    --light-color-ink-2: rgba(28, 28, 30, 0.6);
+    --dark-color-ink-2: rgba(242, 242, 244, 0.6);
+    --light-color-plum-pick: rgba(28, 28, 30, 0.6);
+    --dark-color-plum-pick: rgba(242, 242, 244, 0.6);
+    --light-color-plum-faint: rgba(28, 28, 30, 0.22);
+    --dark-color-plum-faint: rgba(242, 242, 244, 0.22);
 
     --color-ink-2: var(--light-color-ink-2);
     --color-plum-pick: var(--light-color-plum-pick);

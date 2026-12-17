@@ -19,8 +19,8 @@ interface DropdownProps {
   onOpen?: () => void;
   /** Where the menu opens: below the button (default), or above it. */
   placement?: "below" | "above";
-  /** Highlight colour for hover and selection. */
-  tone?: "brand" | "neutral";
+  /** "row": plain text at the end of a settings row. "field": a boxed field that fills its place. */
+  look?: "row" | "field";
 }
 
 export const Dropdown: React.FC<DropdownProps> = ({
@@ -33,7 +33,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
   disabled = false,
   onOpen,
   placement = "below",
-  tone = "brand",
+  look = "row",
 }) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -52,11 +52,6 @@ export const Dropdown: React.FC<DropdownProps> = ({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  // The trigger's hover; in the menu, hover is grey so it never looks chosen.
-  const hover =
-    tone === "neutral" ? "hover:bg-wash" : "hover:bg-logo-primary/10";
-  const chosen = tone === "neutral" ? "bg-line" : "bg-logo-primary/15";
 
   const selectedOption = options.find(
     (option) => option.value === selectedValue,
@@ -83,17 +78,23 @@ export const Dropdown: React.FC<DropdownProps> = ({
 
   return (
     <div
-      className={`relative ${className}`}
+      className={`relative ${look === "row" ? "-me-2" : ""} ${className}`}
       ref={dropdownRef}
       onKeyDown={handleKeyDown}
     >
       <button
         type="button"
         ref={triggerRef}
-        className={`px-2 py-[5px] text-sm font-semibold bg-wash border border-line-strong rounded-md min-w-[200px] w-full text-start grid grid-cols-[1fr_auto] gap-2 items-center transition-all duration-150 ${
+        className={`px-2 py-[4px] text-sm border rounded-[7px] w-full text-start grid grid-cols-[1fr_auto] gap-[6px] items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+          look === "field"
+            ? "min-w-[200px] bg-card border-line"
+            : `max-w-[300px] border-transparent text-ink-2 ${isOpen ? "bg-wash" : ""}`
+        } ${
           disabled
             ? "opacity-50 cursor-not-allowed"
-            : `${hover} cursor-pointer ${tone === "neutral" ? "hover:border-ink-3" : "hover:border-logo-primary"}`
+            : look === "field"
+              ? "cursor-pointer hover:border-line-strong"
+              : "cursor-pointer hover:bg-wash hover:text-text"
         }`}
         onClick={handleToggle}
         disabled={disabled}
@@ -101,7 +102,8 @@ export const Dropdown: React.FC<DropdownProps> = ({
       >
         <span className="truncate">{selectedOption?.label || placeholder}</span>
         <svg
-          className={`w-4 h-4 transition-transform duration-200 ${isOpen ? "transform rotate-180" : ""}`}
+          className="h-[14px] w-[14px] text-ink-3"
+          aria-hidden="true"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -110,14 +112,17 @@ export const Dropdown: React.FC<DropdownProps> = ({
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeWidth={2}
-            d="M19 9l-7 7-7-7"
+            d="M8 9l4-4 4 4M8 15l4 4 4-4"
           />
         </svg>
       </button>
       {isOpen && !disabled && (
         <div
-          className={`absolute ${placement === "above" ? "bottom-full mb-1" : "top-full mt-1"} bg-background border border-line rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto p-1 ${
-            menuClassName ?? "left-0 right-0"
+          className={`absolute ${placement === "above" ? "bottom-full mb-1" : "top-full mt-1"} bg-card border border-line rounded-[10px] shadow-lg z-50 max-h-60 overflow-y-auto p-1 ${
+            menuClassName ??
+            (look === "field"
+              ? "left-0 right-0"
+              : "end-0 w-max min-w-full max-w-[320px]")
           }`}
         >
           {options.length === 0 ? (
@@ -133,7 +138,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
                   type="button"
                   className={`flex w-full items-center gap-2 rounded-md px-2 text-sm text-start transition-colors duration-150 ${
                     option.description ? "py-2" : "py-1.5"
-                  } ${isChosen ? chosen : "hover:bg-wash"} ${
+                  } ${isChosen ? "bg-wash" : "hover:bg-wash"} ${
                     option.disabled ? "opacity-50 cursor-not-allowed" : ""
                   }`}
                   onClick={() => handleSelect(option.value)}
@@ -142,7 +147,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
                   <span className="min-w-0 flex-1">
                     <span
                       className={`block whitespace-normal break-words ${
-                        isChosen ? "font-semibold" : ""
+                        isChosen ? "font-medium" : ""
                       }`}
                     >
                       {option.label}

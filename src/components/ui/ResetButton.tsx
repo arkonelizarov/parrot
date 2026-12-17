@@ -13,11 +13,12 @@ export const ResetButton: React.FC<ResetButtonProps> = React.memo(
   ({ onClick, disabled = false, className = "", ariaLabel, children }) => (
     <button
       type="button"
+      data-reset={children ? undefined : ""}
       aria-label={ariaLabel}
       className={`p-1 rounded-md border border-transparent transition-all duration-150 ${
         disabled
           ? "opacity-50 cursor-not-allowed text-ink-3"
-          : "hover:bg-logo-primary/20 active:bg-logo-primary/50 active:translate-y-[1px] hover:cursor-pointer hover:border-logo-primary text-text"
+          : "hover:bg-wash active:bg-line hover:cursor-pointer text-ink-2 hover:text-text"
       } ${className}`}
       onClick={onClick}
       disabled={disabled}

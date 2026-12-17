@@ -52,7 +52,7 @@ export const OutputDeviceSelector: React.FC<OutputDeviceSelectorProps> =
           grouped={grouped}
           disabled={disabled}
         >
-          <div className="flex items-center space-x-1">
+          <div className="flex items-center">
             <Dropdown
               options={outputDeviceOptions}
               selectedValue={selectedOutputDevice}

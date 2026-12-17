@@ -54,7 +54,7 @@ const IconButton: React.FC<{
     className={`p-1.5 rounded-md flex items-center justify-center transition-colors cursor-pointer disabled:cursor-not-allowed disabled:text-text/20 ${
       active
         ? "text-logo-primary hover:text-logo-primary"
-        : "text-ink-3 hover:text-logo-primary"
+        : "text-ink-3 hover:text-text"
     }`}
     title={title}
   >
@@ -85,7 +85,7 @@ const TranscribePulseKeyframes: React.FC = () => (
 const FileReadRow: React.FC<{ read: FileRead }> = ({ read }) => {
   const { t } = useTranslation();
   return (
-    <div className="px-4 py-2 pb-5 flex flex-col gap-3">
+    <div className="px-4 py-3 flex flex-col gap-2">
       <span
         className="flex items-center gap-1 min-w-0 h-7 text-sm text-ink-3"
         title={read.name}
@@ -93,7 +93,7 @@ const FileReadRow: React.FC<{ read: FileRead }> = ({ read }) => {
         <FileAudio width={14} height={14} className="shrink-0" />
         <span className="truncate">{read.name}</span>
       </span>
-      <p className="italic text-sm w-full" style={TRANSCRIBE_PULSE}>
+      <p className="text-body w-full" style={TRANSCRIBE_PULSE}>
         <TranscribePulseKeyframes />
         {t("settings.history.readingFile")}
       </p>
@@ -347,14 +347,12 @@ export const HistorySettings: React.FC = () => {
   }
 
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
-      <div className="space-y-2">
-        <div className="px-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-xs font-medium text-ink-3 uppercase tracking-wide">
-              {t("settings.history.title")}
-            </h2>
-          </div>
+    <div className="mx-auto w-full max-w-3xl">
+      <div className="space-y-5">
+        <div className="flex items-center justify-between gap-3 px-1">
+          <h1 className="text-xl font-semibold">
+            {t("settings.history.title")}
+          </h1>
           <div className="flex items-center gap-2">
             <HeaderButton
               onClick={transcribeFile}
@@ -368,7 +366,7 @@ export const HistorySettings: React.FC = () => {
             />
           </div>
         </div>
-        <div className="bg-background border border-line rounded-lg overflow-visible">
+        <div className="bg-card border border-line rounded-[10px] overflow-visible">
           {content}
         </div>
       </div>
@@ -465,10 +463,10 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
   }
 
   return (
-    <div className="px-4 py-2 pb-5 flex flex-col gap-3">
+    <div className="px-4 py-3 flex flex-col gap-2">
       <div className="flex justify-between items-center gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <p className="text-sm font-medium shrink-0">{formattedDate}</p>
+          <p className="text-xs text-ink-2 shrink-0">{formattedDate}</p>
           {entry.source_name && (
             <span
               className="flex items-center gap-1 min-w-0 text-sm text-ink-3"
@@ -534,10 +532,10 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-col items-start gap-1 pb-2">
+      <div className="flex flex-col items-start gap-1">
         <p
           ref={textRef}
-          className={`italic text-sm w-full ${
+          className={`text-body leading-[1.5] w-full ${
             retrying
               ? ""
               : hasTranscription
@@ -571,7 +569,7 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
-            className="text-xs font-medium text-ink-3 hover:text-logo-primary cursor-pointer"
+            className="text-xs font-medium text-ink-2 hover:text-text cursor-pointer"
           >
             {expanded
               ? t("settings.history.showLess")

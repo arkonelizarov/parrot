@@ -25,25 +25,26 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   tooltipPosition = "top",
   grow = false,
 }) => {
+  // Quiet until the row is hovered or the icon has focus.
   const info = (
-    <InfoTooltip
-      text={description}
-      placement={tooltipPosition === "bottom" ? "below" : "above"}
-    />
+    <span className="opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+      <InfoTooltip
+        text={description}
+        placement={tooltipPosition === "bottom" ? "below" : "above"}
+      />
+    </span>
   );
 
   const containerClasses = grouped
-    ? "px-4 p-2"
-    : "px-4 p-2 rounded-lg border border-line";
+    ? "px-[14px] py-[8px]"
+    : "px-[14px] py-[8px] rounded-lg border border-line";
 
   if (layout === "stacked") {
     if (descriptionMode === "tooltip") {
       return (
-        <div className={containerClasses}>
+        <div data-setting-row className={`group/row ${containerClasses}`}>
           <div className="flex items-center gap-2 mb-2">
-            <h3
-              className={`text-sm font-medium ${disabled ? "opacity-50" : ""}`}
-            >
+            <h3 className={`text-sm ${disabled ? "opacity-50" : ""}`}>
               {title}
             </h3>
             {info}
@@ -54,11 +55,9 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
     }
 
     return (
-      <div className={containerClasses}>
+      <div data-setting-row className={`group/row ${containerClasses}`}>
         <div className="mb-2">
-          <h3 className={`text-sm font-medium ${disabled ? "opacity-50" : ""}`}>
-            {title}
-          </h3>
+          <h3 className={`text-sm ${disabled ? "opacity-50" : ""}`}>{title}</h3>
           <p className={`text-sm ${disabled ? "opacity-50" : ""}`}>
             {description}
           </p>
@@ -71,22 +70,23 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   // Horizontal layout (default)
   const horizontalContainerClasses = `${
     grouped
-      ? "flex items-center justify-between min-h-12 px-4 p-2"
-      : "flex items-center justify-between min-h-12 px-4 p-2 rounded-lg border border-line"
+      ? "flex items-center justify-between min-h-[42px] px-[14px] py-[6px]"
+      : "flex items-center justify-between min-h-[42px] px-[14px] py-[6px] rounded-lg border border-line"
   }${grow ? " gap-4" : ""}`;
-  const titleClasses = grow ? "max-w-2/3 shrink-0" : "max-w-2/3";
+  const titleClasses = grow ? "max-w-2/3 shrink-0" : "min-w-0 max-w-2/3";
   const controlClasses = grow
     ? "relative flex min-w-0 flex-1 justify-end"
     : "relative";
 
   if (descriptionMode === "tooltip") {
     return (
-      <div className={horizontalContainerClasses}>
+      <div
+        data-setting-row
+        className={`group/row ${horizontalContainerClasses}`}
+      >
         <div className={titleClasses}>
           <div className="flex items-center gap-2">
-            <h3
-              className={`text-sm font-medium ${disabled ? "opacity-50" : ""}`}
-            >
+            <h3 className={`text-sm ${disabled ? "opacity-50" : ""}`}>
               {title}
             </h3>
             {info}
@@ -98,11 +98,9 @@ export const SettingContainer: React.FC<SettingContainerProps> = ({
   }
 
   return (
-    <div className={horizontalContainerClasses}>
+    <div data-setting-row className={`group/row ${horizontalContainerClasses}`}>
       <div className={titleClasses}>
-        <h3 className={`text-sm font-medium ${disabled ? "opacity-50" : ""}`}>
-          {title}
-        </h3>
+        <h3 className={`text-sm ${disabled ? "opacity-50" : ""}`}>{title}</h3>
         <p className={`text-sm ${disabled ? "opacity-50" : ""}`}>
           {description}
         </p>

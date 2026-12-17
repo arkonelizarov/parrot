@@ -4,6 +4,7 @@ import { RefreshCcw } from "lucide-react";
 import { commands, type PostProcessApiFormat } from "@/bindings";
 
 import { Alert } from "../../ui/Alert";
+import { SettingsPage } from "../../ui/SettingsPage";
 import {
   Dropdown,
   SettingContainer,
@@ -63,6 +64,7 @@ const PostProcessingSettingsApiComponent: React.FC = () => {
               grouped={true}
             >
               <Dropdown
+                look="field"
                 options={[
                   {
                     value: "openai",
@@ -298,6 +300,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
       <div className="space-y-3">
         <div className="flex gap-2 min-w-0">
           <Dropdown
+            look="field"
             selectedValue={selectedPromptId || null}
             options={prompts.map((p) => ({
               value: p.id,
@@ -328,7 +331,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
         {!isCreating && hasPrompts && selectedPrompt && (
           <div className="space-y-3">
             <div className="space-y-2 flex flex-col">
-              <label className="text-sm font-semibold">
+              <label className="text-sm">
                 {t("settings.postProcessing.prompts.promptLabel")}
               </label>
               <Input
@@ -343,7 +346,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
             </div>
 
             <div className="space-y-2 flex flex-col">
-              <label className="text-sm font-semibold">
+              <label className="text-sm">
                 {t("settings.postProcessing.prompts.promptInstructions")}
               </label>
               <Textarea
@@ -395,7 +398,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
         {isCreating && (
           <div className="space-y-3">
             <div className="space-y-2 block flex flex-col">
-              <label className="text-sm font-semibold text-text">
+              <label className="text-sm text-text">
                 {t("settings.postProcessing.prompts.promptLabel")}
               </label>
               <Input
@@ -410,7 +413,7 @@ const PostProcessingSettingsPromptsComponent: React.FC = () => {
             </div>
 
             <div className="space-y-2 flex flex-col">
-              <label className="text-sm font-semibold">
+              <label className="text-sm">
                 {t("settings.postProcessing.prompts.promptInstructions")}
               </label>
               <Textarea
@@ -466,7 +469,7 @@ export const PostProcessingSettings: React.FC = () => {
   const { t } = useTranslation();
 
   return (
-    <div className="max-w-3xl w-full mx-auto space-y-6">
+    <SettingsPage titleKey="sidebar.postProcessing">
       <SettingsGroup title={t("settings.postProcessing.hotkey.title")}>
         <ShortcutInput
           shortcutId="transcribe_with_post_process"
@@ -482,6 +485,6 @@ export const PostProcessingSettings: React.FC = () => {
       <SettingsGroup title={t("settings.postProcessing.prompts.title")}>
         <PostProcessingSettingsPrompts />
       </SettingsGroup>
-    </div>
+    </SettingsPage>
   );
 };

@@ -29,7 +29,7 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
   };
 
   return (
-    <div className="absolute bottom-full start-0 mb-2 w-64 max-h-[60vh] overflow-y-auto bg-background border border-line rounded-lg shadow-lg py-2 z-50">
+    <div className="absolute bottom-full start-0 mb-2 w-64 max-h-[60vh] overflow-y-auto bg-card border border-line rounded-[10px] shadow-lg py-2 z-50">
       {locked && (
         <div className="px-3 pb-2 mb-1 text-xs text-ink-2 border-b border-line">
           {t("modelSelector.lockedWhileTranscribing")}
@@ -54,28 +54,24 @@ const ModelDropdown: React.FC<ModelDropdownProps> = ({
                 locked
                   ? "opacity-50 cursor-not-allowed"
                   : "hover:bg-wash cursor-pointer"
-              } ${
-                currentModelId === model.id
-                  ? "bg-logo-primary/10 text-logo-primary"
-                  : ""
-              }`}
+              } ${currentModelId === model.id ? "bg-wash" : ""}`}
             >
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-sm text-text">
                     {getTranslatedModelName(model, t)}
                     {model.is_custom && (
-                      <span className="ms-1.5 text-[10px] font-medium text-ink-3 uppercase">
+                      <span className="ms-1.5 text-[11px] text-ink-3">
                         {t("modelSelector.custom")}
                       </span>
                     )}
                     {model.supports_streaming && (
-                      <span className="ms-1.5 text-[10px] font-medium text-logo-primary uppercase">
+                      <span className="ms-1.5 text-[11px] text-ink-3">
                         {t("modelSelector.streaming")}
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-ink-3 italic pe-4">
+                  <div className="text-xs text-ink-2 pe-4">
                     {getTranslatedModelDescription(model, t)}
                   </div>
                 </div>

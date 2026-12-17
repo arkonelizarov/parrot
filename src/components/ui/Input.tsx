@@ -11,11 +11,11 @@ export const Input: React.FC<InputProps> = ({
   ...props
 }) => {
   const baseClasses =
-    "px-2 py-1 text-sm font-semibold bg-wash border border-line-strong rounded-md text-start transition-all duration-150";
+    "px-2 py-1 text-sm bg-card border border-line rounded-[7px] text-start transition-all duration-150";
 
   const interactiveClasses = disabled
     ? "opacity-60 cursor-not-allowed bg-wash border-line"
-    : "hover:bg-logo-primary/10 hover:border-logo-primary focus:outline-none focus:bg-logo-primary/20 focus:border-logo-primary";
+    : "hover:border-line-strong focus:outline-none focus:border-logo-primary focus:ring-1 focus:ring-logo-primary";
 
   const variantClasses = {
     default: "px-3 py-2",

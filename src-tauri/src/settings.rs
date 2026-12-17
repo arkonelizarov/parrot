@@ -715,9 +715,8 @@ fn default_post_process_enabled() -> bool {
 }
 
 fn default_app_language() -> String {
-    tauri_plugin_os::locale()
-        .map(|l| l.replace('_', "-"))
-        .unwrap_or_else(|| "en".to_string())
+    // Say's interface is English unless the user picks another language.
+    "en".to_string()
 }
 
 fn default_show_tray_icon() -> bool {
@@ -1465,15 +1464,24 @@ fn self_update_possible() -> bool {
     true
 }
 
+/// Whether `plugins.updater` in tauri.conf.json points at a feed of Say releases.
+const HAS_UPDATE_FEED: bool = false;
+
 /// Update checks are forced off (without touching the persisted setting) when
 /// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
 /// can't work against an immutable /nix/store install — or when this build
 /// cannot install its own update (see `linux_self_update_possible`).
+///
+/// Say has no update feed yet (`HAS_UPDATE_FEED`), and Handy's feed would
+/// replace Say with Handy, so checks are always off for now.
 pub fn update_checks_forced_disabled() -> bool {
     use std::sync::OnceLock;
     static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    *IS_UPDATER_DISABLED.get_or_init(|| {
+        !HAS_UPDATE_FEED
+            || utils::env_flag_enabled("HANDY_DISABLE_UPDATER")
+            || !self_update_possible()
+    })
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`

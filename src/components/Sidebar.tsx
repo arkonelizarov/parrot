@@ -1,9 +1,21 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Cog, FlaskConical, History, Info, Sparkles, Cpu } from "lucide-react";
-import HandyTextLogo from "./icons/HandyTextLogo";
-import HandyHand from "./icons/HandyHand";
+import {
+  Cpu,
+  FlaskConical,
+  History,
+  Info,
+  Mic,
+  SlidersHorizontal,
+  Sparkles,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
+import ModelSelector from "./model-selector";
+import NoticeChip from "./footer/NoticeChip";
+import TranscriptionStatus from "./footer/TranscriptionStatus";
 import { useSettings } from "../hooks/useSettings";
+import type { AppSettings } from "@/bindings";
 import {
   GeneralSettings,
   AdvancedSettings,
@@ -11,30 +23,23 @@ import {
   AboutSettings,
   PostProcessingSettings,
   ModelsSettings,
+  SoundSettings,
 } from "./settings";
 
 export type SidebarSection = keyof typeof SECTIONS_CONFIG;
 
-interface IconProps {
-  width?: number | string;
-  height?: number | string;
-  size?: number | string;
-  className?: string;
-  [key: string]: any;
-}
-
 interface SectionConfig {
   labelKey: string;
-  icon: React.ComponentType<IconProps>;
+  icon: LucideIcon;
   /** `null` when App renders the section itself (Debug, with its handlers). */
   component: React.ComponentType | null;
-  enabled: (settings: any) => boolean;
+  enabled: (settings: AppSettings | null) => boolean;
 }
 
 export const SECTIONS_CONFIG = {
   general: {
     labelKey: "sidebar.general",
-    icon: HandyHand,
+    icon: Mic,
     component: GeneralSettings,
     enabled: () => true,
   },
@@ -50,10 +55,10 @@ export const SECTIONS_CONFIG = {
     component: ModelsSettings,
     enabled: () => true,
   },
-  advanced: {
-    labelKey: "sidebar.advanced",
-    icon: Cog,
-    component: AdvancedSettings,
+  sound: {
+    labelKey: "settings.sound.title",
+    icon: Volume2,
+    component: SoundSettings,
     enabled: () => true,
   },
   postprocessing: {
@@ -61,6 +66,12 @@ export const SECTIONS_CONFIG = {
     icon: Sparkles,
     component: PostProcessingSettings,
     enabled: (settings) => settings?.post_process_enabled ?? false,
+  },
+  advanced: {
+    labelKey: "sidebar.advanced",
+    icon: SlidersHorizontal,
+    component: AdvancedSettings,
+    enabled: () => true,
   },
   debug: {
     labelKey: "sidebar.debug",
@@ -81,6 +92,7 @@ interface SidebarProps {
   onSectionChange: (section: SidebarSection) => void;
 }
 
+/** The source list: sections above, the model and what needs attention below. */
 export const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   onSectionChange,
@@ -93,33 +105,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
     .map(([id, config]) => ({ id: id as SidebarSection, ...config }));
 
   return (
-    <div className="flex flex-col w-40 h-full border-e border-line items-center px-2">
-      <HandyTextLogo width={120} className="m-4" />
-      <div className="flex flex-col w-full items-center gap-1 pt-2 border-t border-line">
+    <div className="relative z-10 flex h-full w-[196px] shrink-0 flex-col border-e border-line bg-sidebar">
+      {/* Room for the traffic lights, which sit on the sidebar. */}
+      <div data-tauri-drag-region className="h-3 shrink-0 mac:h-[46px]" />
+      <nav className="flex min-h-0 flex-1 flex-col gap-[2px] overflow-y-auto px-[10px]">
         {availableSections.map((section) => {
           const Icon = section.icon;
           const isActive = activeSection === section.id;
 
           return (
-            <div
+            <button
               key={section.id}
-              className={`flex gap-2 items-center p-2 w-full rounded-lg cursor-pointer transition-colors ${
-                isActive
-                  ? "bg-logo-primary/80"
-                  : "hover:bg-line hover:opacity-100 opacity-85"
+              type="button"
+              aria-current={isActive ? "page" : undefined}
+              className={`flex h-[30px] w-full shrink-0 cursor-default items-center gap-[8px] rounded-[7px] px-[8px] text-start text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+                isActive ? "bg-line font-medium" : "hover:bg-wash"
               }`}
               onClick={() => onSectionChange(section.id)}
             >
-              <Icon width={24} height={24} className="shrink-0" />
-              <p
-                className="text-sm font-medium truncate"
-                title={t(section.labelKey)}
-              >
+              <Icon
+                size={16}
+                strokeWidth={1.75}
+                className="shrink-0"
+                aria-hidden="true"
+              />
+              <span className="truncate" title={t(section.labelKey)}>
                 {t(section.labelKey)}
-              </p>
-            </div>
+              </span>
+            </button>
           );
         })}
+      </nav>
+      <div className="flex shrink-0 flex-col items-start gap-[8px] px-[18px] py-[14px] text-xs text-ink-2">
+        <NoticeChip />
+        <TranscriptionStatus onShowHistory={() => onSectionChange("history")} />
+        <ModelSelector />
       </div>
     </div>
   );

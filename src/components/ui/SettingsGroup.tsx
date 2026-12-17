@@ -4,28 +4,28 @@ interface SettingsGroupProps {
   title?: string;
   description?: string;
   children: React.ReactNode;
+  /** A note under the group. */
+  footer?: React.ReactNode;
 }
 
 export const SettingsGroup: React.FC<SettingsGroupProps> = ({
   title,
   description,
   children,
+  footer,
 }) => {
   return (
     <div className="space-y-2">
       {title && (
-        <div className="px-4">
-          <h2 className="text-xs font-medium text-ink-3 uppercase tracking-wide">
-            {title}
-          </h2>
-          {description && (
-            <p className="text-xs text-ink-3 mt-1">{description}</p>
-          )}
+        <div className="px-1">
+          <h2 className="text-sm font-semibold text-text">{title}</h2>
+          {description && <p className="text-xs text-ink-2">{description}</p>}
         </div>
       )}
-      <div className="bg-background border border-line rounded-lg overflow-visible">
+      <div className="bg-card border border-line rounded-[10px] overflow-visible">
         <div className="divide-y divide-line">{children}</div>
       </div>
+      {footer && <p className="px-1 text-xs text-ink-2">{footer}</p>}
     </div>
   );
 };

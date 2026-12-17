@@ -437,7 +437,7 @@ export const TryIt: React.FC<TryItProps> = ({
               >
                 <MicrophoneDropdown
                   placement="above"
-                  tone="neutral"
+                  look="field"
                   onPicked={() => {
                     e.dismiss();
                     e.field.current?.focus({ preventScroll: true });

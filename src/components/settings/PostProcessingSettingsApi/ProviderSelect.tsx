@@ -12,6 +12,7 @@ export const ProviderSelect: React.FC<ProviderSelectProps> = React.memo(
   ({ options, value, onChange, disabled }) => {
     return (
       <Dropdown
+        look="field"
         options={options}
         selectedValue={value}
         onSelect={onChange}

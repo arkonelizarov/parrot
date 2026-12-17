@@ -3,12 +3,18 @@
 @import "tailwindcss" source(".");
 @import "./styles/theme.css";
 
+/* `mac:` styles apply on macOS, where the title bar is drawn over the page. */
+@custom-variant mac (&:where([data-platform="macos"] *));
+
 /* Register the shared color tokens (src/styles/theme.css) as Tailwind
    utilities */
 @theme inline {
   --color-text: var(--color-text);
   --color-background: var(--color-background);
+  --color-card: var(--color-card);
+  --color-sidebar: var(--color-sidebar);
   --color-background-ui: var(--color-background-ui);
+  --color-rec: var(--color-rec);
   --color-logo-primary: var(--color-logo-primary);
   --color-warning: var(--color-warning);
   --color-error: var(--color-error);
@@ -16,7 +22,6 @@
   --color-plum: var(--color-plum);
   --color-plum-pick: var(--color-plum-pick);
   --color-demo-window: var(--color-demo-window);
-  --color-mascot-line: var(--color-mascot-line);
   --color-wash: var(--color-wash);
   --color-moss-wash: var(--color-moss-wash);
   --color-warning-wash: var(--color-warning-wash);
@@ -30,7 +35,7 @@
 /* Noto Sans CJK subset (see src/lib/utils/cjkFont.ts): Windows' CJK fonts
    have no semibold to match Segoe UI. */
 @font-face {
-  font-family: "Handy CJK Subset";
+  font-family: "Say CJK Subset";
   src: url("./assets/fonts/cjk-subset.woff2") format("woff2");
   font-weight: 100 900;
   font-display: block;
@@ -40,13 +45,13 @@
    Names avoid Tailwind's defaults, which Settings still uses. */
 @theme {
   --font-display:
-    ui-rounded, "SF Pro Rounded", system-ui, -apple-system,
-    "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI",
+    sans-serif;
   --font-ui:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
     "Noto Sans", sans-serif;
   --font-cjk-subset:
-    "Handy CJK Subset", -apple-system, "Segoe UI Variable Text", "Segoe UI",
+    "Say CJK Subset", -apple-system, "Segoe UI Variable Text", "Segoe UI",
     system-ui, sans-serif;
 
   --text-title: 26px; /* screen titles */
@@ -70,9 +75,9 @@
 
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* The mascot waves once on arrival (it rests tilted -8deg) */
+  /* The app icon tilts once on arrival */
   --animate-wave: wave 1100ms var(--ease-glide) 250ms both;
-  /* A high five: lunge, squash, settle; the burst over it */
+  /* A press: lunge, squash, settle; the burst over it */
   --animate-slap: slap 420ms var(--ease-glide);
   --animate-burst: burst 420ms var(--ease-glide);
   /* Something new rises into place */
@@ -86,7 +91,7 @@
 
   @keyframes wave {
     0% {
-      rotate: -8deg;
+      rotate: 0deg;
     }
     20% {
       rotate: 10deg;
@@ -101,12 +106,12 @@
       rotate: -10deg;
     }
     100% {
-      rotate: -8deg;
+      rotate: 0deg;
     }
   }
   @keyframes slap {
     0% {
-      rotate: -8deg;
+      rotate: 0deg;
       scale: 1;
     }
     30% {
@@ -118,7 +123,7 @@
       scale: 0.94 1.02;
     }
     100% {
-      rotate: -8deg;
+      rotate: 0deg;
       scale: 1;
     }
   }
@@ -240,6 +245,18 @@
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
+/* A row's reset sits left of its control and shows on hover, so controls line
+   up on the right edge. */
+[data-setting-row] [data-reset] {
+  order: -1;
+  margin-inline-end: 4px;
+  opacity: 0;
+}
+[data-setting-row]:hover [data-reset],
+[data-setting-row] [data-reset]:focus-visible {
+  opacity: 1;
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 14px;
@@ -259,14 +276,4 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background-color: var(--scrollbar-thumb-hover);
-}
-
-.logo-primary {
-  fill: var(--color-wordmark);
-}
-
-.logo-stroke {
-  fill: var(--color-wordmark-stroke);
-  stroke: var(--color-wordmark-stroke);
-  stroke-width: 1;
 }

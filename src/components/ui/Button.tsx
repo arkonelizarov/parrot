@@ -21,20 +21,20 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseClasses =
-    "font-medium rounded-lg border focus:outline-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
+    "font-medium rounded-[7px] border focus:outline-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer";
 
   const variantClasses = {
     primary:
       "text-white bg-background-ui border-background-ui hover:bg-background-ui/80 hover:border-background-ui/80 focus:ring-1 focus:ring-background-ui",
     "primary-soft":
-      "text-text bg-logo-primary/20 border-transparent hover:bg-logo-primary/20 focus:ring-1 focus:ring-logo-primary",
+      "text-text bg-wash border-transparent hover:bg-line focus:ring-1 focus:ring-logo-primary",
     secondary:
-      "bg-wash border-line hover:bg-logo-primary/20 hover:border-logo-primary focus:outline-none",
+      "bg-card border-line hover:bg-wash focus-visible:ring-1 focus-visible:ring-logo-primary",
     // For screens where secondary's grey fill reads as disabled (onboarding)
     outline:
-      "text-text bg-background border-line-strong hover:border-plum focus-visible:ring-1 focus-visible:ring-logo-primary",
+      "text-text bg-card border-line-strong hover:border-plum focus-visible:ring-1 focus-visible:ring-logo-primary",
     // Secondary's neutral resting look, but hover/focus use the semantic
-    // --color-warning token (theme.css) instead of the pink accent — for
+    // --color-warning token (theme.css) instead of the accent — for
     // buttons sitting on warning surfaces like SecureInputWarning
     warning:
       "text-text bg-wash border-line hover:bg-warning-wash hover:border-warning focus:ring-1 focus:ring-warning",
@@ -43,7 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
     "danger-ghost":
       "text-error border-transparent hover:bg-error-wash focus:bg-error-wash",
     ghost:
-      "text-current border-transparent hover:bg-wash hover:border-logo-primary focus:bg-line",
+      "text-current border-transparent hover:bg-wash focus-visible:bg-line",
   };
 
   const sizeClasses = {

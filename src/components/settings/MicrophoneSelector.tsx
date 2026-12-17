@@ -13,10 +13,10 @@ interface MicrophoneSelectorProps {
 /** The microphone list, as a dropdown: Settings' selector, and Try it's. */
 export const MicrophoneDropdown: React.FC<{
   placement?: "below" | "above";
-  tone?: "brand" | "neutral";
+  look?: "row" | "field";
   /** After a microphone is picked and saved. */
   onPicked?: () => void;
-}> = ({ placement, tone, onPicked }) => {
+}> = ({ placement, look, onPicked }) => {
   const { t } = useTranslation();
   const {
     getSetting,
@@ -59,7 +59,7 @@ export const MicrophoneDropdown: React.FC<{
       }
       onOpen={refreshAudioDevices}
       placement={placement}
-      tone={tone}
+      look={look}
     />
   );
 };
@@ -80,7 +80,7 @@ export const MicrophoneSelector: React.FC<MicrophoneSelectorProps> = React.memo(
         descriptionMode={descriptionMode}
         grouped={grouped}
       >
-        <div className="flex items-center space-x-1">
+        <div className="flex items-center">
           <MicrophoneDropdown />
           <ResetButton
             ariaLabel={t("common.resetSetting", {
