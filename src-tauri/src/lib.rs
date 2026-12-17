@@ -23,6 +23,7 @@ pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
 mod rewrite;
+mod secrets;
 mod secure_input;
 mod settings;
 mod shortcut;
@@ -319,6 +320,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     if !tray::tray_enabled_for(app_handle) {
         tray::set_tray_visibility(app_handle, false);
     }
+
+    secrets::move_keys_to_keychain(app_handle);
 
     // Apply the autostart preference (SMAppService login item on macOS 13+,
     // tauri-plugin-autostart elsewhere)
@@ -654,6 +657,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_auto_submit_setting,
             shortcut::change_auto_submit_key_setting,
             rewrite::set_ai_key,
+            rewrite::get_ai_prompt,
+            rewrite::set_ai_prompt,
             shortcut::change_post_process_enabled_setting,
             shortcut::change_experimental_enabled_setting,
             shortcut::change_post_process_base_url_setting,

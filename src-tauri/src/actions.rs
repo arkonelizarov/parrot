@@ -251,16 +251,12 @@ async fn post_process_transcription(
         provider.id, model
     );
 
-    let api_key = settings
-        .post_process_api_keys
-        .get(&provider.id)
-        .cloned()
-        .unwrap_or_default();
+    let api_key = crate::secrets::ai_key(settings, &provider.id);
 
     // Reasoning adds seconds and little else here. llm_client picks the field
     // the endpoint understands and retries without it if rejected.
     let disable_reasoning = true;
-    let system_prompt = rewrite.prompt();
+    let system_prompt = rewrite.prompt(settings);
     let user_content = format!("<dictation>\n{transcription}\n</dictation>");
 
     if provider.supports_structured_output {
@@ -455,7 +451,7 @@ pub(crate) async fn process_transcription_output(
             PostProcessOutcome::Done(processed_text) => {
                 post_processed_text = Some(processed_text.clone());
                 final_text = processed_text;
-                post_process_prompt = Some(rewrite.prompt());
+                post_process_prompt = Some(rewrite.prompt(&settings));
             }
         }
     }

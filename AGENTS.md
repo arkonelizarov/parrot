@@ -68,7 +68,8 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `cli.rs` - CLI argument definitions (clap derive)
 - `shortcut.rs` - Global keyboard shortcut handling
 - `settings.rs` - Application settings management
-- `rewrite.rs` - The two AI shortcuts: their prompts, and the API key they need
+- `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
+- `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function

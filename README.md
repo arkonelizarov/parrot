@@ -11,7 +11,7 @@ Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pai
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
 - A sound when recording starts.
 - Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings.
-- Three shortcuts: your words as said, a clean message to an AI assistant (no filler or swearing, with your frustration rated), and structured English.
+- Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
 - No update checks yet: Say has no release feed. See `HAS_UPDATE_FEED` in `src-tauri/src/settings.rs`.
@@ -31,7 +31,7 @@ On macOS, set `APPLE_SIGNING_IDENTITY` to a certificate from `security find-iden
 
 ## The two AI shortcuts
 
-They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras, pasted into the window. Only the recognized text goes to that service, never the audio, and only for these two shortcuts. The key is kept in Say's settings file on your computer. The instructions the AI gets are in `src-tauri/src/rewrite.rs`.
+They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras, pasted into the window. Only the recognized text goes to that service, never the audio, and only for these two shortcuts. The key is kept in the macOS Keychain; on other systems it is in Say's settings file. Edit prompt changes what the AI does with your words; the standard prompts are in `src-tauri/src/prompts/`.
 
 ## Release
 

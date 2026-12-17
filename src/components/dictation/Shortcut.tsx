@@ -13,6 +13,8 @@ interface ShortcutProps {
   detail: string;
   /** Off until something else is set up: shown, but greyed out. */
   off?: boolean;
+  /** Opens the prompt the AI gets. */
+  onEditPrompt?: () => void;
 }
 
 /** One way to dictate and its shortcut. Press the keys to change them. */
@@ -21,6 +23,7 @@ export const Shortcut: React.FC<ShortcutProps> = ({
   title,
   detail,
   off = false,
+  onEditPrompt,
 }) => {
   const { t } = useTranslation();
   const osType = useOsType();
@@ -43,6 +46,19 @@ export const Shortcut: React.FC<ShortcutProps> = ({
         </h2>
         <p className="mt-[1px] text-xs leading-[1.4] text-ink-2">
           {capturing ? t("app.shortcut.escape") : detail}
+          {onEditPrompt && !off && !capturing && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={onEditPrompt}
+                aria-label={`${t("app.prompt.edit")}: ${title}`}
+                className="cursor-pointer rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+              >
+                {t("app.prompt.edit")}
+              </button>
+            </>
+          )}
         </p>
       </div>
       <div ref={ref} className="flex h-[34px] shrink-0 items-center">

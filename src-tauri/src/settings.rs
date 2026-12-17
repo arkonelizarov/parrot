@@ -497,6 +497,10 @@ pub struct AppSettings {
     pub post_process_prompts: Vec<LLMPrompt>,
     #[serde(default)]
     pub post_process_selected_prompt_id: Option<String>,
+    /// The user's own prompts for the AI shortcuts, by binding id. A shortcut
+    /// that isn't here uses Say's.
+    #[serde(default)]
+    pub rewrite_prompts: HashMap<String, String>,
     #[serde(default)]
     pub mute_while_recording: bool,
     #[serde(default)]
@@ -1070,6 +1074,7 @@ pub fn get_default_settings() -> AppSettings {
         post_process_models: default_post_process_models(),
         post_process_prompts: default_post_process_prompts(),
         post_process_selected_prompt_id: None,
+        rewrite_prompts: HashMap::new(),
         mute_while_recording: false,
         append_trailing_space: false,
         app_language: default_app_language(),
@@ -1521,6 +1526,16 @@ pub fn write_settings(app: &AppHandle, settings: AppSettings) {
         .expect("Failed to initialize store");
 
     store.set("settings", serde_json::to_value(&settings).unwrap());
+}
+
+/// Writes the settings file now; a change is otherwise written a moment later.
+pub fn save_now(app: &AppHandle) {
+    let saved = app
+        .store(crate::portable::store_path(SETTINGS_STORE_PATH))
+        .and_then(|store| store.save());
+    if let Err(e) = saved {
+        warn!("Failed to save the settings file: {e}");
+    }
 }
 
 pub fn get_bindings(app: &AppHandle) -> HashMap<String, ShortcutBinding> {

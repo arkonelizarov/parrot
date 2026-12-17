@@ -11,11 +11,11 @@
     "shortcut": {
       "how": "Hold the keys while you speak, or press once to start and once to stop.",
       "plain": "Dictate",
-      "plainDetail": "Types what you said",
-      "clean": "Message to an AI",
-      "cleanDetail": "Cleaned up, with your frustration rated",
+      "plainDetail": "Types what you said.",
+      "clean": "Instruction for AI",
+      "cleanDetail": "Clear task, rated irritation.",
       "english": "Translate to English",
-      "englishDetail": "Structured and in natural English",
+      "englishDetail": "Structured and in natural English.",
       "change": "Change shortcut",
       "pressKeys": "Press the new shortcut",
       "escape": "Esc to cancel"
@@ -64,12 +64,23 @@
       "placeholder": "Paste your AI API key",
       "save": "Save",
       "checking": "Checking…",
-      "note": "Works with Anthropic, OpenAI, OpenRouter, Groq or Cerebras.",
+      "note": "Works with Anthropic, OpenAI, OpenRouter, Groq or Cerebras. Kept in your Keychain.",
       "sentTo": "Text goes to {{name}}",
       "remove": "Remove key",
       "unknownKey": "This doesn't look like a key from a service Say knows.",
       "rejected": "The service didn't accept this key.",
-      "unreachable": "Couldn't reach the service. Check your connection."
+      "unreachable": "Couldn't reach the service. Check your connection.",
+      "notSaved": "The key couldn't be saved in your Keychain."
+    },
+    "prompt": {
+      "edit": "Edit prompt",
+      "own": "Uses your own prompt.",
+      "heading": "What “{{name}}” does",
+      "note": "The prompt the AI gets along with your words.",
+      "standard": "Use standard",
+      "cancel": "Cancel",
+      "save": "Save",
+      "failed": "The prompt couldn't be saved."
     }
   },
   "tray": {

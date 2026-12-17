@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Switch } from "@/components/ui/Switch";
@@ -13,14 +13,23 @@ import { formatSize } from "@/lib/utils/format";
 import { AiKey } from "./AiKey";
 import { MicrophoneDropdown } from "./MicrophoneDropdown";
 import { ModelProgress } from "./ModelProgress";
+import { PromptEditor } from "./PromptEditor";
 import { Row } from "./Row";
 import { Shortcut } from "./Shortcut";
+
+const AI_SHORTCUTS = [
+  { id: "transcribe_with_post_process", name: "clean" },
+  { id: "transcribe_to_english", name: "english" },
+] as const;
 
 export const DictationView: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const model = useModelChoice();
   const ai = getSetting("post_process_enabled") ?? false;
+  const prompts = getSetting("rewrite_prompts");
+  // The AI shortcut whose prompt is open.
+  const [editing, setEditing] = useState<string | null>(null);
 
   const toggle = (
     key: "audio_feedback" | "autostart_enabled",
@@ -36,6 +45,17 @@ export const DictationView: React.FC = () => {
     </Row>
   );
 
+  const edited = AI_SHORTCUTS.find(({ id }) => id === editing);
+  if (edited) {
+    return (
+      <PromptEditor
+        id={edited.id}
+        title={t(`app.shortcut.${edited.name}`)}
+        onClose={() => setEditing(null)}
+      />
+    );
+  }
+
   return (
     <>
       <p className="pb-[10px] text-center text-xs text-ink-2">
@@ -47,18 +67,18 @@ export const DictationView: React.FC = () => {
           title={t("app.shortcut.plain")}
           detail={t("app.shortcut.plainDetail")}
         />
-        <Shortcut
-          id="transcribe_with_post_process"
-          title={t("app.shortcut.clean")}
-          detail={t("app.shortcut.cleanDetail")}
-          off={!ai}
-        />
-        <Shortcut
-          id="transcribe_to_english"
-          title={t("app.shortcut.english")}
-          detail={t("app.shortcut.englishDetail")}
-          off={!ai}
-        />
+        {AI_SHORTCUTS.map(({ id, name }) => (
+          <Shortcut
+            key={id}
+            id={id}
+            title={t(`app.shortcut.${name}`)}
+            detail={t(
+              prompts?.[id] ? "app.prompt.own" : `app.shortcut.${name}Detail`,
+            )}
+            off={!ai}
+            onEditPrompt={() => setEditing(id)}
+          />
+        ))}
         <AiKey />
       </div>
       <div className="divide-y divide-line rounded-[10px] border border-line bg-card">
