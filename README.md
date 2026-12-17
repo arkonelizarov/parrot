@@ -4,7 +4,7 @@
 
 # Parrot
 
-**Very simple dictation for the Mac, in Russian and English.**
+**The dictation app that lets you swear at Claude without limits. For the Mac, in Russian and English.**
 
 Press a shortcut, talk, and the text appears where your cursor is.
 
