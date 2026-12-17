@@ -138,14 +138,19 @@ struct ChatMessageResponse {
 }
 
 /// Output budget for Anthropic Messages requests, where `max_tokens` is
-/// required. Ample for a cleaned-up dictation.
-const ANTHROPIC_MAX_TOKENS: u32 = 4096;
+/// required. Ample for a rewritten dictation and the thinking that newer
+/// models count against it.
+const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
 
 #[derive(Debug, Serialize)]
 struct AnthropicMessagesRequest {
     model: String,
     max_tokens: u32,
+    system: String,
     messages: Vec<ChatMessage>,
+    /// How much the model thinks. Models before 4.6 reject it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_config: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -400,19 +405,20 @@ pub async fn send_chat_completion(
     provider: &PostProcessProvider,
     api_key: String,
     model: &str,
-    prompt: String,
+    system_prompt: String,
+    user_content: String,
     disable_reasoning: bool,
 ) -> Result<Option<String>, String> {
     if provider.api_format == PostProcessApiFormat::Anthropic {
-        return send_anthropic_message(provider, api_key, model, prompt).await;
+        return send_anthropic_message(provider, api_key, model, system_prompt, user_content).await;
     }
 
     send_chat_completion_with_schema(
         provider,
         api_key,
         model,
-        prompt,
-        None,
+        user_content,
+        Some(system_prompt),
         None,
         disable_reasoning,
     )
@@ -575,13 +581,15 @@ pub async fn send_chat_completion_with_schema(
 /// Send a single-prompt request to an Anthropic Messages API (`/messages`).
 /// Used by every provider with the Anthropic format (the built-in Anthropic
 /// provider and a custom provider set to it). None of them use structured
-/// output, and thinking is off unless requested, so no reasoning fields are
-/// needed.
+/// output. Newer models think unless told otherwise, so the request asks for
+/// low effort; a model that rejects the field gets one retry without it, and
+/// is remembered.
 async fn send_anthropic_message(
     provider: &PostProcessProvider,
     api_key: String,
     model: &str,
-    prompt: String,
+    system: String,
+    user_content: String,
 ) -> Result<Option<String>, String> {
     let url = format!("{}/messages", provider.base_url.trim_end_matches('/'));
 
@@ -590,21 +598,37 @@ async fn send_anthropic_message(
         sanitized_url_for_log(&url)
     );
 
-    let request_body = AnthropicMessagesRequest {
+    let key = endpoint_key(provider, model);
+    let mut request_body = AnthropicMessagesRequest {
         model: model.to_string(),
         max_tokens: ANTHROPIC_MAX_TOKENS,
+        system,
         messages: vec![ChatMessage {
             role: "user".to_string(),
-            content: prompt,
+            content: user_content,
         }],
+        output_config: (!is_known_rejected(&key)).then(|| serde_json::json!({ "effort": "low" })),
     };
 
-    let response = create_client(provider, &api_key)?
+    let client = create_client(provider, &api_key)?;
+    let mut response = client
         .post(&url)
         .json(&request_body)
         .send()
         .await
         .map_err(|e| report_reqwest_error("HTTP request failed", &e))?;
+    if response.status().as_u16() == 400 && request_body.output_config.take().is_some() {
+        info!("Retrying '{}' without an effort level", model);
+        response = client
+            .post(&url)
+            .json(&request_body)
+            .send()
+            .await
+            .map_err(|e| report_reqwest_error("HTTP retry failed", &e))?;
+        if response.status().is_success() {
+            remember_rejection(key);
+        }
+    }
     let status = response.status();
     debug!(
         "Anthropic Messages response received with status {} over {:?} from {}",
@@ -636,6 +660,10 @@ async fn send_anthropic_message(
             "Response was truncated at the {} token limit",
             ANTHROPIC_MAX_TOKENS
         ));
+    }
+
+    if message.stop_reason.as_deref() == Some("refusal") {
+        return Err("The model declined the request".to_string());
     }
 
     Ok(message.into_text())
@@ -969,8 +997,11 @@ mod tests {
                 role: "user".to_string(),
                 content: "hi".to_string(),
             }],
+            system: "instructions".to_string(),
+            output_config: None,
         };
         let json = serde_json::to_value(&request).unwrap();
+        assert!(json.get("output_config").is_none());
         assert_eq!(json["max_tokens"], ANTHROPIC_MAX_TOKENS);
         assert_eq!(json["messages"][0]["role"], "user");
         assert!(json.get("stream").is_none());
@@ -1000,6 +1031,7 @@ mod tests {
             &anthropic_format_provider(&base_url),
             "key".to_string(),
             "claude-haiku",
+            "instructions".to_string(),
             "raw text".to_string(),
             true,
         )
@@ -1018,11 +1050,31 @@ mod tests {
             &provider("custom", &base_url),
             "key".to_string(),
             "test-model",
+            "instructions".to_string(),
             "raw text".to_string(),
             false,
         )
         .await;
         assert!(result.unwrap_err().contains("truncated"));
+    }
+
+    #[tokio::test]
+    async fn a_refused_rewrite_is_not_pasted() {
+        let base_url = serve_one_response(
+            "200 OK",
+            r#"{"type":"message","stop_reason":"refusal","content":[{"type":"text","text":"I"}]}"#,
+        )
+        .await;
+        let result = send_chat_completion(
+            &anthropic_format_provider(&base_url),
+            "key".to_string(),
+            "claude-haiku",
+            "instructions".to_string(),
+            "raw text".to_string(),
+            true,
+        )
+        .await;
+        assert!(result.unwrap_err().contains("declined"));
     }
 
     #[tokio::test]
@@ -1036,6 +1088,7 @@ mod tests {
             &anthropic_format_provider(&base_url),
             "key".to_string(),
             "claude-haiku",
+            "instructions".to_string(),
             "raw text".to_string(),
             true,
         )

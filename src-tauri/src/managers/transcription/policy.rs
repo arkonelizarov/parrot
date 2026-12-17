@@ -47,11 +47,12 @@ pub enum BatchDecode {
 }
 
 /// Streaming wins: a streaming model handles long audio itself. Otherwise
-/// long audio is chunked unless the model keeps its accuracy on it.
-pub fn live_decode(model: ModelTraits, long_form_chunking: bool) -> LiveDecode {
+/// long audio is chunked unless the model keeps its accuracy on it. Live text
+/// comes from the chunks, so wanting it chunks any model's audio.
+pub fn live_decode(model: ModelTraits, long_form_chunking: bool, live_text: bool) -> LiveDecode {
     if model.streaming {
         LiveDecode::Stream
-    } else if long_form_chunking && !model.long_form {
+    } else if live_text || (long_form_chunking && !model.long_form) {
         LiveDecode::Chunked
     } else {
         LiveDecode::None
@@ -65,5 +66,22 @@ pub fn batch_decode(model: ModelTraits, long_form_chunking: bool) -> BatchDecode
         BatchDecode::Chunked
     } else {
         BatchDecode::Whole
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_text_decodes_any_model_while_recording() {
+        for long_form in [false, true] {
+            let model = ModelTraits {
+                streaming: false,
+                long_form,
+            };
+            assert_eq!(live_decode(model, false, true), LiveDecode::Chunked);
+            assert_eq!(live_decode(model, false, false), LiveDecode::None);
+        }
     }
 }

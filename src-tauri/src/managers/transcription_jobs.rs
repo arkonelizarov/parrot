@@ -329,7 +329,9 @@ impl TranscriptionJobManager {
         let processed = tauri::async_runtime::block_on(process_transcription_output(
             &self.app,
             &text,
-            entry.post_process_requested,
+            entry
+                .post_process_requested
+                .then_some(crate::rewrite::Rewrite::Clean),
         ));
         // Post-processing can take a while; a cancel during it still wins.
         if cancelled.load(Ordering::Acquire) {

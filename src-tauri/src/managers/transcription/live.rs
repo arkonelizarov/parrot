@@ -15,7 +15,7 @@ use super::{
 };
 use crate::audio_toolkit::OutputLanguageEvidence;
 use crate::engine_supervisor::{EngineError, LoadedInfo, StreamHandle, StreamProgress};
-use crate::settings::{get_settings, AppSettings};
+use crate::settings::{get_settings, AppSettings, OverlayStyle};
 
 /// One recording's live decode.
 pub(super) struct LiveSession<'a> {
@@ -61,7 +61,8 @@ impl<'a> LiveSession<'a> {
             LiveDecode::Chunked => {
                 info!("Live long-form chunking started (model '{}')", model_id);
                 let backend = settings.vad_backend;
-                LiveDecoder::Chunked(Box::new(ChunkedDecode::new(
+                let live_text = settings.overlay_style == OverlayStyle::Live;
+                let mut chunks = ChunkedDecode::new(
                     tm,
                     tm.engine.cancel_mark(),
                     ChunkSetup::Pending(Box::new(PendingSetup {
@@ -71,7 +72,11 @@ impl<'a> LiveSession<'a> {
                     })),
                     model_id,
                     backend,
-                )))
+                );
+                if live_text && chunks.show_preview() {
+                    tm.stream_active.store(true, Ordering::Release);
+                }
+                LiveDecoder::Chunked(Box::new(chunks))
             }
         };
         Some(Self { decoder })
@@ -81,6 +86,22 @@ impl<'a> LiveSession<'a> {
         match &mut self.decoder {
             LiveDecoder::Stream(stream, _) => stream.feed(pcm),
             LiveDecoder::Chunked(chunks) => chunks.push(pcm),
+        }
+    }
+
+    /// Whether [`show_preview`](Self::show_preview) has new audio to show.
+    /// `paused` means no more has arrived for a moment.
+    pub(super) fn preview_due(&self, paused: bool) -> bool {
+        match &self.decoder {
+            // A stream shows its own text as it goes.
+            LiveDecoder::Stream(..) => false,
+            LiveDecoder::Chunked(chunks) => chunks.preview_due(paused),
+        }
+    }
+
+    pub(super) fn show_preview(&mut self) {
+        if let LiveDecoder::Chunked(chunks) = &mut self.decoder {
+            chunks.run_preview();
         }
     }
 

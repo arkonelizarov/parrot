@@ -188,8 +188,8 @@ pub enum ShortcutActivation {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ClipboardHandling {
-    #[default]
     DontModify,
+    #[default]
     CopyToClipboard,
 }
 
@@ -578,7 +578,7 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 4;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 5;
 
 /// The languages Say hears, always both at once. There is no picker.
 const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
@@ -722,7 +722,7 @@ fn default_post_process_enabled() -> bool {
 }
 
 fn default_app_language() -> String {
-    // Say's interface is English unless the user picks another language.
+    // Say's interface is in English only.
     "en".to_string()
 }
 
@@ -1001,6 +1001,20 @@ pub fn get_default_settings() -> AppSettings {
                 .to_string(),
             default_binding: default_post_process_shortcut.to_string(),
             current_binding: default_post_process_shortcut.to_string(),
+        },
+    );
+    #[cfg(target_os = "macos")]
+    let default_english_shortcut = "option+shift+e";
+    #[cfg(not(target_os = "macos"))]
+    let default_english_shortcut = "ctrl+alt+shift+e";
+    bindings.insert(
+        crate::rewrite::ENGLISH_BINDING.to_string(),
+        ShortcutBinding {
+            id: crate::rewrite::ENGLISH_BINDING.to_string(),
+            name: "Transcribe to English".to_string(),
+            description: "Turns your speech into structured English with AI.".to_string(),
+            default_binding: default_english_shortcut.to_string(),
+            current_binding: default_english_shortcut.to_string(),
         },
     );
     bindings.insert(
@@ -1354,6 +1368,13 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    if stored_schema_version < 5 {
+        // The last text stays on the clipboard by default now.
+        settings.clipboard_handling = ClipboardHandling::default();
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+
     // The generic GPU choice was removed in favor of Auto or an exact device.
     // Normalize settings created by builds that exposed that short-lived option.
     if settings.transcribe_accelerator == TranscribeAcceleratorSetting::Gpu
@@ -1381,8 +1402,8 @@ fn apply_settings_migrations(
         updated = true;
     }
 
-    // Say has two languages and no way to pick others, so a value from an
-    // older build must not linger where nobody can see it.
+    // Say hears two languages and is written in one, with no picker for
+    // either, so a value from an older build must not linger unseen.
     if settings.spoken_languages != DICTATION_LANGUAGES {
         settings.spoken_languages = dictation_languages();
         updated = true;
@@ -1391,7 +1412,7 @@ fn apply_settings_migrations(
         settings.selected_language = "auto".to_string();
         updated = true;
     }
-    if !DICTATION_LANGUAGES.contains(&settings.app_language.as_str()) {
+    if settings.app_language != default_app_language() {
         settings.app_language = default_app_language();
         updated = true;
     }
@@ -1399,7 +1420,6 @@ fn apply_settings_migrations(
     updated
 }
 
-/// Likely spoken languages from existing settings and the OS; always includes English.
 /// The OS's languages; empty under test so migrations are deterministic.
 fn os_languages() -> &'static [String] {
     if cfg!(test) {
@@ -1916,23 +1936,28 @@ mod tests {
             "audio_feedback": false,
             "selected_language": "de",
             "spoken_languages": ["de", "ja"],
-            "app_language": "fr"
+            "clipboard_handling": "dont_modify",
+            "app_language": "ru"
         }));
         assert!(settings.audio_feedback);
+        assert_eq!(
+            settings.clipboard_handling,
+            ClipboardHandling::CopyToClipboard
+        );
         assert_eq!(settings.spoken_languages, ["ru", "en"]);
         assert_eq!(settings.selected_language, "auto");
         assert_eq!(settings.app_language, "en");
     }
 
     #[test]
-    fn a_chime_turned_off_later_stays_off() {
+    fn choices_made_since_are_kept() {
         let settings = backfilled(serde_json::json!({
             "settings_schema_version": CURRENT_SETTINGS_SCHEMA_VERSION,
             "audio_feedback": false,
-            "app_language": "ru"
+            "clipboard_handling": "dont_modify"
         }));
         assert!(!settings.audio_feedback);
-        assert_eq!(settings.app_language, "ru");
+        assert_eq!(settings.clipboard_handling, ClipboardHandling::DontModify);
     }
 
     #[test]

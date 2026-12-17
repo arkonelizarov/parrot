@@ -6,8 +6,9 @@ use std::time::Instant;
 use log::info;
 use transcribe_cpp::Transcript;
 
-use super::{RunSetup, TranscriptionManager};
-use crate::audio_toolkit::chunking::Chunker;
+use super::preview::Preview;
+use super::{emit_stream_text, RunSetup, TranscriptionManager};
+use crate::audio_toolkit::chunking::{join_transcripts, Chunker};
 use crate::engine_supervisor::{CancelMark, EngineError, LoadedInfo};
 use crate::language_detection::Plan;
 use crate::managers::audio::create_detector;
@@ -54,6 +55,10 @@ pub(super) struct ChunkedDecode<'a> {
     /// The first run that failed or was cancelled; nothing more is decoded
     /// after it.
     failure: Option<EngineError>,
+    /// Samples in the chunks decoded so far.
+    decoded_samples: usize,
+    /// Live text for the overlay, when it's wanted.
+    preview: Option<Preview>,
 }
 
 impl<'a> ChunkedDecode<'a> {
@@ -74,6 +79,57 @@ impl<'a> ChunkedDecode<'a> {
             chunker: Chunker::new(Box::new(move || create_detector(backend, &app_handle))),
             transcripts: Vec::new(),
             failure: None,
+            decoded_samples: 0,
+            preview: None,
+        }
+    }
+
+    /// Shows what is said while it is said. Returns whether it can: a
+    /// language still to be detected needs more audio than a preview has.
+    pub(super) fn show_preview(&mut self) -> bool {
+        let detects = matches!(&self.setup, ChunkSetup::Pending(pending) if pending.plan.detects());
+        if !detects {
+            self.preview = Some(Preview::default());
+        }
+        !detects
+    }
+
+    /// Whether audio is waiting that a preview hasn't shown.
+    pub(super) fn preview_due(&self, paused: bool) -> bool {
+        let (start, pending) = self.chunker.pending();
+        self.failure.is_none()
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.due(start, start + pending.len(), paused))
+    }
+
+    /// Decodes the audio no chunk has taken yet and shows it.
+    pub(super) fn run_preview(&mut self) {
+        let (start, pending) = self.chunker.pending();
+        let (end, audio) = (start + pending.len(), pending.to_vec());
+        let run_options = self.setup.resolve(self.tm, &audio).run_options.clone();
+        let started = Instant::now();
+        match self
+            .tm
+            .run_batch(self.mark, audio, &run_options, &self.model_id)
+        {
+            Ok(transcript) => {
+                let Some(preview) = self.preview.as_mut() else {
+                    return;
+                };
+                let (settled, rest) = preview.record(start, end, started.elapsed(), transcript);
+                let mut texts: Vec<&str> =
+                    self.transcripts.iter().map(|t| t.text.as_str()).collect();
+                texts.push(&settled);
+                emit_stream_text(&self.tm.app_handle, &join_transcripts(&texts), &rest);
+            }
+            Err(EngineError::Cancelled) => self.failure = Some(EngineError::Cancelled),
+            // The recording is still decoded without it.
+            Err(e) => {
+                info!("Live text stopped: {}", e);
+                self.preview = None;
+            }
         }
     }
 
@@ -145,6 +201,17 @@ impl<'a> ChunkedDecode<'a> {
         for chunk in chunks {
             if self.failure.is_some() {
                 return;
+            }
+            let start = self.decoded_samples;
+            self.decoded_samples += chunk.len();
+            // Often the last preview already decoded everything said.
+            if let Some(transcript) = self
+                .preview
+                .as_mut()
+                .and_then(|preview| preview.take(start, self.decoded_samples))
+            {
+                self.transcripts.push(transcript);
+                continue;
             }
             // The first chunk picks the language for every chunk.
             let run_options = self.setup.resolve(self.tm, &chunk).run_options.clone();

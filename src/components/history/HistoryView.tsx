@@ -38,7 +38,8 @@ const Entry: React.FC<{ entry: HistoryEntry; onDelete: () => void }> = ({
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
-  const text = entry.transcription_text.trim();
+  // What was typed: the AI's version, if it made one.
+  const text = (entry.post_processed_text || entry.transcription_text).trim();
 
   // Offer "Show more" only when the folded text is actually cut off.
   useLayoutEffect(() => {

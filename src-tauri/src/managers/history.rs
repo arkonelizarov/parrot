@@ -624,26 +624,6 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    /// Get the latest dictation with non-empty transcription text. Files are
-    /// left out: a long file's transcript is never the "last transcript".
-    pub fn get_latest_completed_entry(&self) -> Result<Option<HistoryEntry>> {
-        let conn = self.get_connection()?;
-        Self::get_latest_completed_entry_with_conn(&conn)
-    }
-
-    fn get_latest_completed_entry_with_conn(conn: &Connection) -> Result<Option<HistoryEntry>> {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {ENTRY_COLUMNS}
-             FROM transcription_history
-             WHERE transcription_text != '' AND source_name IS NULL
-             ORDER BY timestamp DESC
-             LIMIT 1"
-        ))?;
-
-        let entry = stmt.query_row([], Self::map_history_entry).optional()?;
-        Ok(entry)
-    }
-
     pub async fn toggle_saved_status(&self, id: i64) -> Result<()> {
         let conn = self.get_connection()?;
 
@@ -862,37 +842,5 @@ mod tests {
         assert_eq!(entry.timestamp, 200);
         assert_eq!(entry.transcription_text, "second");
         assert_eq!(entry.post_processed_text.as_deref(), Some("processed"));
-    }
-
-    #[test]
-    fn get_latest_completed_entry_skips_empty_entries() {
-        let conn = setup_conn();
-        insert_entry(&conn, 100, "completed", None);
-        insert_entry(&conn, 200, "", None);
-
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest completed entry")
-            .expect("completed entry exists");
-
-        assert_eq!(entry.timestamp, 100);
-        assert_eq!(entry.transcription_text, "completed");
-    }
-
-    #[test]
-    fn get_latest_completed_entry_skips_files() {
-        let conn = setup_conn();
-        insert_entry(&conn, 100, "dictated", None);
-        conn.execute(
-            "INSERT INTO transcription_history (file_name, timestamp, saved, title, transcription_text, source_name)
-             VALUES ('handy-file-1.wav', 200, 1, 'file', 'from a file', 'talk.mp3')",
-            [],
-        )
-        .expect("insert file entry");
-
-        let entry = HistoryManager::get_latest_completed_entry_with_conn(&conn)
-            .expect("fetch latest completed entry")
-            .expect("completed entry exists");
-
-        assert_eq!(entry.transcription_text, "dictated");
     }
 }

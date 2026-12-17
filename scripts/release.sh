@@ -1,0 +1,35 @@
+#!/bin/bash
+# Builds Say, signs it and publishes it as a GitHub release of the version in
+# src-tauri/tauri.conf.json. Usage: scripts/release.sh <notes.md>
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Named outright: in a fork, gh picks the original repository by itself.
+REPO=arkonelizarov/say
+NOTES=${1:?Usage: scripts/release.sh <notes.md>}
+NOTES=$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")
+VERSION=$(bun -p 'require("./src-tauri/tauri.conf.json").version')
+TAG=v$VERSION
+
+[ -f "$NOTES" ] || { echo "No notes at $NOTES"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "Commit your changes first"; exit 1; }
+git fetch -q origin
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Push to main first"; exit 1; }
+if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+  echo "$TAG is already out: raise the version in src-tauri/tauri.conf.json"
+  exit 1
+fi
+
+# The same certificate every time, or macOS forgets Say's permissions.
+export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk '/1\)/{print $2}')}
+[ -n "$APPLE_SIGNING_IDENTITY" ] || { echo "No signing certificate"; exit 1; }
+
+CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app
+APP=src-tauri/target/release/bundle/macos/Say.app
+codesign --verify --deep --strict "$APP"
+
+ZIP=src-tauri/target/release/bundle/Say-$VERSION-$(uname -m).zip
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+gh release create "$TAG" "$ZIP" --repo "$REPO" --target "$(git rev-parse HEAD)" \
+  --title "Say $VERSION" --notes-file "$NOTES"

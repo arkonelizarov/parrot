@@ -9,6 +9,7 @@ use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTrait
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::rewrite::{Rewrite, CLEAN_BINDING, ENGLISH_BINDING};
 use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
@@ -133,7 +134,8 @@ pub trait ShortcutAction: Send + Sync {
 
 // Transcribe Action
 struct TranscribeAction {
-    post_process: bool,
+    /// What an AI does with the text before it is typed, if anything.
+    rewrite: Option<Rewrite>,
 }
 
 /// Field name for structured output JSON schema
@@ -155,12 +157,6 @@ fn strip_think_block(s: &str) -> &str {
         }
     }
     s
-}
-
-/// Build a system prompt from the user's prompt template.
-/// Removes `${output}` placeholder since the transcription is sent as the user message.
-fn build_system_prompt(prompt_template: &str) -> String {
-    prompt_template.replace("${output}", "").trim().to_string()
 }
 
 /// Returns `true` when a transcription has no meaningful content to
@@ -220,6 +216,7 @@ enum PostProcessOutcome {
 
 async fn post_process_transcription(
     settings: &AppSettings,
+    rewrite: Rewrite,
     transcription: &str,
 ) -> PostProcessOutcome {
     if is_blank_transcription(transcription) {
@@ -249,34 +246,6 @@ async fn post_process_transcription(
         return PostProcessOutcome::Failed;
     }
 
-    let selected_prompt_id = match &settings.post_process_selected_prompt_id {
-        Some(id) => id.clone(),
-        None => {
-            debug!("Post-processing skipped because no prompt is selected");
-            return PostProcessOutcome::Failed;
-        }
-    };
-
-    let prompt = match settings
-        .post_process_prompts
-        .iter()
-        .find(|prompt| prompt.id == selected_prompt_id)
-    {
-        Some(prompt) => prompt.prompt.clone(),
-        None => {
-            debug!(
-                "Post-processing skipped because prompt '{}' was not found",
-                selected_prompt_id
-            );
-            return PostProcessOutcome::Failed;
-        }
-    };
-
-    if prompt.trim().is_empty() {
-        debug!("Post-processing skipped because the selected prompt is empty");
-        return PostProcessOutcome::Failed;
-    }
-
     debug!(
         "Starting LLM post-processing with provider '{}' (model: {})",
         provider.id, model
@@ -288,16 +257,14 @@ async fn post_process_transcription(
         .cloned()
         .unwrap_or_default();
 
-    // Ask these providers to skip reasoning/thinking — post-processing rarely
-    // benefits from it and it adds seconds of latency. llm_client picks the
-    // field the endpoint understands and retries without it if rejected.
-    let disable_reasoning = matches!(provider.id.as_str(), "custom" | "openrouter");
+    // Reasoning adds seconds and little else here. llm_client picks the field
+    // the endpoint understands and retries without it if rejected.
+    let disable_reasoning = true;
+    let system_prompt = rewrite.prompt();
+    let user_content = format!("<dictation>\n{transcription}\n</dictation>");
 
     if provider.supports_structured_output {
         debug!("Using structured outputs for provider '{}'", provider.id);
-
-        let system_prompt = build_system_prompt(&prompt);
-        let user_content = transcription.to_string();
 
         // Handle Apple Intelligence separately since it uses native Swift APIs
         if provider.id == APPLE_INTELLIGENCE_PROVIDER_ID {
@@ -360,8 +327,8 @@ async fn post_process_transcription(
             &provider,
             api_key.clone(),
             &model,
-            user_content,
-            Some(system_prompt),
+            user_content.clone(),
+            Some(system_prompt.clone()),
             Some(json_schema),
             disable_reasoning,
         )
@@ -410,15 +377,12 @@ async fn post_process_transcription(
         }
     }
 
-    // Legacy mode: Replace ${output} variable in the prompt with the actual text
-    let processed_prompt = prompt.replace("${output}", transcription);
-    debug!("Processed prompt length: {} chars", processed_prompt.len());
-
     match crate::llm_client::send_chat_completion(
         &provider,
         api_key,
         &model,
-        processed_prompt,
+        system_prompt,
+        user_content,
         disable_reasoning,
     )
     .await
@@ -458,7 +422,7 @@ pub(crate) struct ProcessedTranscription {
 pub(crate) async fn process_transcription_output(
     app: &AppHandle,
     transcription: &str,
-    post_process: bool,
+    rewrite: Option<Rewrite>,
 ) -> ProcessedTranscription {
     let settings = get_settings(app);
     let mut final_text = transcription.to_string();
@@ -466,11 +430,11 @@ pub(crate) async fn process_transcription_output(
     let mut post_process_prompt: Option<String> = None;
     let mut post_process_failed = false;
 
-    if post_process {
+    if let Some(rewrite) = rewrite {
         // A reply that's blank once cleaned is no better than none.
         let outcome = match tokio::time::timeout(
             POST_PROCESS_TIMEOUT,
-            post_process_transcription(&settings, &final_text),
+            post_process_transcription(&settings, rewrite, &final_text),
         )
         .await
         {
@@ -491,16 +455,7 @@ pub(crate) async fn process_transcription_output(
             PostProcessOutcome::Done(processed_text) => {
                 post_processed_text = Some(processed_text.clone());
                 final_text = processed_text;
-
-                if let Some(prompt_id) = &settings.post_process_selected_prompt_id {
-                    if let Some(prompt) = settings
-                        .post_process_prompts
-                        .iter()
-                        .find(|prompt| &prompt.id == prompt_id)
-                    {
-                        post_process_prompt = Some(prompt.prompt.clone());
-                    }
-                }
+                post_process_prompt = Some(rewrite.prompt());
             }
         }
     }
@@ -591,17 +546,19 @@ impl ShortcutAction for TranscribeAction {
             streaming: model_supports_streaming,
             long_form: false,
         };
-        if live_decode(expected_model, settings.long_form_chunking) != LiveDecode::None {
+        let live_text = settings.overlay_style == OverlayStyle::Live;
+        let decodes_live =
+            live_decode(expected_model, settings.long_form_chunking, live_text) != LiveDecode::None;
+        if decodes_live {
             tm.start_stream();
         }
         let plan_elapsed = plan_started.elapsed();
 
-        // Sizing the overlay follows the same advertised capability. A model that
-        // doesn't stream (or whose capability is not known yet) gets the compact
-        // pill instead of an oversized transparent live window.
+        // Without live text the overlay is the compact pill instead of an
+        // oversized transparent live window.
         let overlay_started = Instant::now();
         match settings.overlay_style {
-            OverlayStyle::Live if model_supports_streaming => utils::show_streaming_overlay(app),
+            OverlayStyle::Live if decodes_live => utils::show_streaming_overlay(app),
             OverlayStyle::Live | OverlayStyle::Minimal => show_recording_overlay(app),
             OverlayStyle::None => {} // show_overlay_state no-ops on None anyway
         }
@@ -733,7 +690,8 @@ impl ShortcutAction for TranscribeAction {
         rm.remove_mute();
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
-        let post_process = self.post_process;
+        let rewrite = self.rewrite;
+        let post_process = rewrite.is_some();
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {
@@ -836,7 +794,7 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
                             let Some(processed) = complete_unless_cancelled(
-                                process_transcription_output(&ah, &transcription, post_process),
+                                process_transcription_output(&ah, &transcription, rewrite),
                                 || rm.was_cancelled_since(cancel_generation),
                             )
                             .await
@@ -1086,16 +1044,13 @@ impl ShortcutAction for TestAction {
 // Static Action Map
 pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::new(|| {
     let mut map = HashMap::new();
-    map.insert(
-        "transcribe".to_string(),
-        Arc::new(TranscribeAction {
-            post_process: false,
-        }) as Arc<dyn ShortcutAction>,
-    );
-    map.insert(
-        "transcribe_with_post_process".to_string(),
-        Arc::new(TranscribeAction { post_process: true }) as Arc<dyn ShortcutAction>,
-    );
+    for id in ["transcribe", CLEAN_BINDING, ENGLISH_BINDING] {
+        let rewrite = Rewrite::of_binding(id);
+        map.insert(
+            id.to_string(),
+            Arc::new(TranscribeAction { rewrite }) as Arc<dyn ShortcutAction>,
+        );
+    }
     map.insert(
         "cancel".to_string(),
         Arc::new(CancelAction) as Arc<dyn ShortcutAction>,
@@ -1112,7 +1067,7 @@ mod tests {
     use super::{
         complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
         post_process_transcription, should_use_streaming_overlay, strip_invisible_chars,
-        strip_think_block, PostProcessOutcome,
+        strip_think_block, PostProcessOutcome, Rewrite,
     };
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1137,8 +1092,6 @@ mod tests {
         settings
             .post_process_models
             .insert(provider_id, "model".to_string());
-        settings.post_process_selected_prompt_id =
-            settings.post_process_prompts.first().map(|p| p.id.clone());
         settings
     }
 
@@ -1161,7 +1114,11 @@ mod tests {
     }
 
     fn run_post_process(settings: &AppSettings, transcription: &str) -> PostProcessOutcome {
-        tauri::async_runtime::block_on(post_process_transcription(settings, transcription))
+        tauri::async_runtime::block_on(post_process_transcription(
+            settings,
+            Rewrite::Clean,
+            transcription,
+        ))
     }
 
     #[test]

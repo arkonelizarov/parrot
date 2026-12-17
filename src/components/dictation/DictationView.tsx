@@ -1,10 +1,8 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "@/components/ui/Dropdown";
-import { Segmented } from "@/components/ui/Segmented";
 import { Switch } from "@/components/ui/Switch";
 import { useSettings } from "@/hooks/useSettings";
-import { SUPPORTED_LANGUAGES, getSupportedLanguage } from "@/i18n";
 import {
   ENGLISH_MODEL,
   FAST_MODEL,
@@ -12,6 +10,7 @@ import {
   useModelChoice,
 } from "@/lib/models/offered";
 import { formatSize } from "@/lib/utils/format";
+import { AiKey } from "./AiKey";
 import { MicrophoneDropdown } from "./MicrophoneDropdown";
 import { ModelProgress } from "./ModelProgress";
 import { Row } from "./Row";
@@ -21,6 +20,7 @@ export const DictationView: React.FC = () => {
   const { t, i18n } = useTranslation();
   const { getSetting, updateSetting, isUpdating } = useSettings();
   const model = useModelChoice();
+  const ai = getSetting("post_process_enabled") ?? false;
 
   const toggle = (
     key: "audio_feedback" | "autostart_enabled",
@@ -38,7 +38,29 @@ export const DictationView: React.FC = () => {
 
   return (
     <>
-      <Shortcut />
+      <p className="pb-[10px] text-center text-xs text-ink-2">
+        {t("app.shortcut.how")}
+      </p>
+      <div className="mb-[14px] divide-y divide-line rounded-[10px] border border-line bg-card">
+        <Shortcut
+          id="transcribe"
+          title={t("app.shortcut.plain")}
+          detail={t("app.shortcut.plainDetail")}
+        />
+        <Shortcut
+          id="transcribe_with_post_process"
+          title={t("app.shortcut.clean")}
+          detail={t("app.shortcut.cleanDetail")}
+          off={!ai}
+        />
+        <Shortcut
+          id="transcribe_to_english"
+          title={t("app.shortcut.english")}
+          detail={t("app.shortcut.englishDetail")}
+          off={!ai}
+        />
+        <AiKey />
+      </div>
       <div className="divide-y divide-line rounded-[10px] border border-line bg-card">
         <Row label={t("app.microphone")}>
           <MicrophoneDropdown />
@@ -65,22 +87,21 @@ export const DictationView: React.FC = () => {
             ]}
           />
         </Row>
-        {toggle("audio_feedback", t("app.sound"))}
-        {toggle("autostart_enabled", t("app.autostart"))}
-        <Row label={t("app.language")}>
-          <Segmented
-            ariaLabel={t("app.language")}
-            value={getSupportedLanguage(i18n.language) ?? "en"}
-            onChange={(code) => {
-              void i18n.changeLanguage(code);
-              void updateSetting("app_language", code);
-            }}
-            options={SUPPORTED_LANGUAGES.map((l) => ({
-              value: l.code,
-              label: l.nativeName,
-            }))}
+        <Row label={t("app.copy")}>
+          <Switch
+            checked={getSetting("clipboard_handling") === "copy_to_clipboard"}
+            onChange={(on) =>
+              void updateSetting(
+                "clipboard_handling",
+                on ? "copy_to_clipboard" : "dont_modify",
+              )
+            }
+            disabled={isUpdating("clipboard_handling")}
+            ariaLabel={t("app.copy")}
           />
         </Row>
+        {toggle("audio_feedback", t("app.sound"))}
+        {toggle("autostart_enabled", t("app.autostart"))}
       </div>
     </>
   );

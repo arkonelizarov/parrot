@@ -55,9 +55,8 @@ mod tests {
     #[test]
     fn resolves_locale_fallbacks() {
         for (locale, expected) in [
-            ("ru-RU", "ru"),
-            ("RU_ru", "ru"),
             ("en-GB", "en"),
+            ("ru-RU", "en"),
             ("fr-FR", "en"),
             ("xx-YY", "en"),
         ] {

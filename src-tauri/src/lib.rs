@@ -22,6 +22,7 @@ mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod rewrite;
 mod secure_input;
 mod settings;
 mod shortcut;
@@ -296,9 +297,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             }
             "notice" => {
                 show_main_window(app);
-            }
-            "copy_last_transcript" => {
-                tray::copy_last_transcript(app);
             }
             "cancel" => {
                 use crate::utils::cancel_current_operation;
@@ -655,6 +653,7 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_clipboard_handling_setting,
             shortcut::change_auto_submit_setting,
             shortcut::change_auto_submit_key_setting,
+            rewrite::set_ai_key,
             shortcut::change_post_process_enabled_setting,
             shortcut::change_experimental_enabled_setting,
             shortcut::change_post_process_base_url_setting,

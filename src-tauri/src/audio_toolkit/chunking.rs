@@ -217,6 +217,11 @@ impl Chunker {
         self.len
     }
 
+    /// The audio no chunk has taken yet, and the sample it starts at.
+    pub fn pending(&self) -> (usize, &[f32]) {
+        (self.start, &self.pending)
+    }
+
     /// Adds audio. Returns the chunks whose cuts this made certain, in order.
     /// A whole clip pushed at once is moved in, not copied.
     pub fn push(&mut self, pcm: impl Into<Vec<f32>>) -> Vec<Vec<f32>> {

@@ -311,7 +311,7 @@ pub fn resume_all_shortcuts(app: &AppHandle) {
         if id == "cancel" {
             continue;
         }
-        if id == "transcribe_with_post_process" && !settings.post_process_enabled {
+        if crate::rewrite::is_off(id, &settings) {
             continue;
         }
         if let Err(e) = register_shortcut(app, binding.clone()) {
@@ -506,8 +506,8 @@ fn register_all_shortcuts_for_implementation(
             continue;
         }
 
-        // Skip post-processing shortcut when the feature is disabled
-        if id == "transcribe_with_post_process" && !current_settings.post_process_enabled {
+        // Skip the AI shortcuts without an API key
+        if crate::rewrite::is_off(id, &current_settings) {
             continue;
         }
 
@@ -1112,12 +1112,14 @@ pub fn change_post_process_enabled_setting(app: AppHandle, enabled: bool) -> Res
     settings.post_process_enabled = enabled;
     settings::write_settings(&app, settings.clone());
 
-    // Register or unregister the post-processing shortcut
-    if let Some(binding) = settings
-        .bindings
-        .get("transcribe_with_post_process")
-        .cloned()
-    {
+    // Register or unregister the AI shortcuts
+    for id in [
+        crate::rewrite::CLEAN_BINDING,
+        crate::rewrite::ENGLISH_BINDING,
+    ] {
+        let Some(binding) = settings.bindings.get(id).cloned() else {
+            continue;
+        };
         if enabled {
             let _ = register_shortcut(&app, binding);
         } else {

@@ -577,7 +577,7 @@ pub struct TranscriptionCoordinator {
 }
 
 pub fn is_transcribe_binding(id: &str) -> bool {
-    id == "transcribe" || id == "transcribe_with_post_process"
+    id == "transcribe" || crate::rewrite::Rewrite::of_binding(id).is_some()
 }
 
 impl TranscriptionCoordinator {

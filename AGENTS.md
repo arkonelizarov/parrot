@@ -68,6 +68,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `cli.rs` - CLI argument definitions (clap derive)
 - `shortcut.rs` - Global keyboard shortcut handling
 - `settings.rs` - Application settings management
+- `rewrite.rs` - The two AI shortcuts: their prompts, and the API key they need
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function
@@ -78,7 +79,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 Say has one small window. Think twice before adding a setting to it.
 
 - `App.tsx` - Setup or the main window (Dictation and History)
-- `components/dictation/` - The shortcut, the settings and the model download
+- `components/dictation/` - The three shortcuts, the AI key, the settings and the model download
 - `components/history/` - What was dictated
 - `components/setup/` - First run, or a missing permission: permissions and the model on one screen
 - `components/notices/NoticePanel.tsx` - The one place notices are drawn, as a toast or the full list
@@ -137,7 +138,7 @@ The app enforces single instance behavior — launching when already running bri
 **Adding a new error:**
 
 1. Add a `NoticeCode` in `src-tauri/src/notices.rs`, with its level in `NoticeCode::level` and its title in `NoticeCode::tray_title`. **Error** means nothing came out, or Handy can't do its job. **Warning** means the user got a result, but not the one they set up.
-2. Add the title as `errors.<name>Title` in `src/i18n/locales/en/translation.json`, in Title Case and using the app's terms, then add the key to the other locales (`bun run check:translations` fails otherwise). The `Title` suffix is what makes `build.rs` give the tray `strings.<name>_title`. A dictation title has to fit the overlay pill, at most 215px of 12px text.
+2. Add the title as `errors.<name>Title` in `src/i18n/locales/en/translation.json`, in Title Case and using the app's terms. The `Title` suffix is what makes `build.rs` give the tray `strings.<name>_title`. A dictation title has to fit the overlay pill, at most 215px of 12px text.
 3. Map the code to its title and optional explanation in `NOTICE_DISPLAY` in `src/lib/notices.ts`. TypeScript won't compile until you do.
 4. Call `notices::raise` where the failure happens, and regenerate `bindings.ts` by running the app in debug:
 
@@ -163,18 +164,15 @@ All user-facing strings must use i18next translations. ESLint enforces this (no 
 **Adding new text:**
 
 1. Add key to `src/i18n/locales/en/translation.json`
-2. Add it to `ru/translation.json` too. Say has only these two languages
-3. Use in component: `const { t } = useTranslation(); t('key.path')`
+2. Use in component: `const { t } = useTranslation(); t('key.path')`
 
 **File structure:**
 
 ```
 src/i18n/
 ├── index.ts           # i18n setup
-├── languages.ts       # Language names
 └── locales/
-    ├── en/translation.json  # English (source)
-    └── ru/translation.json
+    └── en/translation.json  # All the text; the interface is in English only
 ```
 
 ## Code Style

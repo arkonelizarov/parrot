@@ -908,7 +908,14 @@ pub fn paste(text: String, app_handle: AppHandle) -> Result<PasteOutcome, String
     // paste still runs as usual; only what Handy reports changes.
     let blocked =
         sends_keys(settings.paste_method) && crate::utils::foreground_window_is_elevated();
-    let result = paste_as_configured(text, app_handle, settings);
+    let keeps_text = settings.clipboard_handling == ClipboardHandling::CopyToClipboard;
+    let result = paste_as_configured(text.clone(), app_handle.clone(), settings);
+    // The text matters most on the clipboard when it landed nowhere else.
+    if result.is_err() && keeps_text {
+        if let Err(e) = write_text_to_clipboard(&app_handle, &text) {
+            log::warn!("Couldn't keep the text on the clipboard: {e}");
+        }
+    }
     if !blocked {
         return result.map(|()| PasteOutcome::Pasted);
     }

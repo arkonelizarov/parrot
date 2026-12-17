@@ -240,6 +240,21 @@ async changeAutoSubmitKeySetting(key: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Checks the key with its service, then saves it and turns the two shortcuts
+ * on. An empty key removes the saved one and turns them off.
+ * 
+ * Fails with `unknown-key` when no service has keys like it, `rejected` when
+ * the service refuses it, or `unreachable`.
+ */
+async setAiKey(apiKey: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_ai_key", { apiKey }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async changePostProcessEnabledSetting(enabled: boolean) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("change_post_process_enabled_setting", { enabled }) };

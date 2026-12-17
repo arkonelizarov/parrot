@@ -6,45 +6,60 @@ import { usePressAway } from "@/hooks/usePressAway";
 import { useSettings } from "@/hooks/useSettings";
 import { useShortcutCapture } from "@/hooks/useShortcutCapture";
 
-/** How to dictate, with the shortcut in it. Press the keys to change them. */
-export const Shortcut: React.FC = () => {
+interface ShortcutProps {
+  /** The binding in the settings, e.g. "transcribe". */
+  id: string;
+  title: string;
+  detail: string;
+  /** Off until something else is set up: shown, but greyed out. */
+  off?: boolean;
+}
+
+/** One way to dictate and its shortcut. Press the keys to change them. */
+export const Shortcut: React.FC<ShortcutProps> = ({
+  id,
+  title,
+  detail,
+  off = false,
+}) => {
   const { t } = useTranslation();
   const osType = useOsType();
   const { getSetting } = useSettings();
   const ref = useRef<HTMLDivElement>(null);
-  const { capturing, partial, start, cancel } = useShortcutCapture(
-    "transcribe",
-    osType,
-    { escapeCancels: true },
-  );
+  const { capturing, partial, start, cancel } = useShortcutCapture(id, osType, {
+    escapeCancels: true,
+  });
   usePressAway(capturing, ref, cancel);
 
-  const binding = getSetting("bindings")?.transcribe?.current_binding ?? "";
+  const binding = getSetting("bindings")?.[id]?.current_binding ?? "";
 
   return (
-    <div className="flex flex-col items-center gap-[12px] py-[18px] text-center">
-      <div ref={ref} className="flex h-[36px] items-center">
+    <div
+      className={`flex min-h-[58px] items-center justify-between gap-4 px-[14px] py-[9px] ${off ? "opacity-45" : ""}`}
+    >
+      <div className="min-w-0" role="status">
+        <h2 className="text-sm font-medium">
+          {capturing ? t("app.shortcut.pressKeys") : title}
+        </h2>
+        <p className="mt-[1px] text-xs leading-[1.4] text-ink-2">
+          {capturing ? t("app.shortcut.escape") : detail}
+        </p>
+      </div>
+      <div ref={ref} className="flex h-[34px] shrink-0 items-center">
         {capturing ? (
           <CapturedKeys partial={partial} osType={osType} />
         ) : (
           <button
             type="button"
             onClick={start}
-            aria-label={t("app.shortcut.change")}
+            disabled={off}
+            aria-label={`${t("app.shortcut.change")}: ${title}`}
             title={t("app.shortcut.change")}
-            className="group/keycaps cursor-pointer rounded-[7px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+            className="group/keycaps cursor-pointer rounded-[7px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary focus-visible:ring-offset-4 focus-visible:ring-offset-background disabled:cursor-default"
           >
-            <Keycaps binding={binding} osType={osType} lift />
+            <Keycaps binding={binding} osType={osType} lift={!off} />
           </button>
         )}
-      </div>
-      <div role="status">
-        <h1 className="text-lg font-semibold leading-[1.3]">
-          {t(capturing ? "app.shortcut.pressKeys" : "app.shortcut.title")}
-        </h1>
-        <p className="mt-[4px] min-h-[36px] text-balance text-small leading-[1.4] text-ink-2">
-          {t(capturing ? "app.shortcut.escape" : "app.shortcut.detail")}
-        </p>
       </div>
     </div>
   );

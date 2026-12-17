@@ -17,7 +17,8 @@ use crate::managers::model::ModelManager;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::overlay;
 use crate::settings::{
-    get_settings, AppSettings, ChineseScript, ModelUnloadTimeout, TranscribeAcceleratorSetting,
+    get_settings, AppSettings, ChineseScript, ModelUnloadTimeout, OverlayStyle,
+    TranscribeAcceleratorSetting,
 };
 use anyhow::Result;
 use chunked::{ChunkSetup, ChunkedDecode};
@@ -39,6 +40,7 @@ mod chunked;
 mod job;
 mod live;
 pub mod policy;
+mod preview;
 
 pub use job::ChunkControl;
 
@@ -116,6 +118,10 @@ enum StreamCmd {
     },
     Cancel,
 }
+
+/// No speech for this long is a pause: live text then shows the last words
+/// without waiting for more.
+const PREVIEW_PAUSE: Duration = Duration::from_millis(150);
 
 type StreamFinalizeReply = Result<Option<RunOutcome>, EngineError>;
 
@@ -886,9 +892,11 @@ impl TranscriptionManager {
             caps.supports_translate,
             caps.languages,
         );
+        let settings = get_settings(&self.app_handle);
         let mode = live_decode(
             ModelTraits::of(&info),
-            get_settings(&self.app_handle).long_form_chunking,
+            settings.long_form_chunking,
+            settings.overlay_style == OverlayStyle::Live,
         );
         let Some(mut session) = LiveSession::begin(self, mode, &info, &model_id) else {
             // Nothing to decode live: the recording is transcribed in batch.
@@ -898,7 +906,32 @@ impl TranscriptionManager {
         };
         self.touch_activity();
 
-        while let Ok(cmd) = rx.recv() {
+        loop {
+            // Show new speech only once the queue is empty: audio that piled
+            // up during the last preview belongs in the next one, and a stop
+            // goes first.
+            let cmd = match rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+                Err(mpsc::TryRecvError::Empty) if session.preview_due(false) => {
+                    session.show_preview();
+                    continue;
+                }
+                Err(mpsc::TryRecvError::Empty) if session.preview_due(true) => {
+                    match rx.recv_timeout(PREVIEW_PAUSE) {
+                        Ok(cmd) => cmd,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            session.show_preview();
+                            continue;
+                        }
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => match rx.recv() {
+                    Ok(cmd) => cmd,
+                    Err(_) => break,
+                },
+            };
             match cmd {
                 StreamCmd::Feed(pcm) => {
                     // Audio queued ahead of a cancel is dropped, not decoded.
