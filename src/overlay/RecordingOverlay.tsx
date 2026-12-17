@@ -15,6 +15,7 @@ import i18n from "@/i18n";
 import { noticeDisplay } from "@/lib/notices";
 import type { ModelStateEvent } from "@/lib/types/events";
 import { LiveText } from "./LiveText";
+import { glideText, type TextGlide } from "./glideText";
 
 type OverlayState =
   | "recording"
@@ -104,6 +105,7 @@ const RecordingOverlay: React.FC = () => {
   const capRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const wheelUp = useRef(false);
+  const glideRef = useRef<TextGlide>();
 
   useEffect(() => {
     const setupEventListeners = async () => {
@@ -244,16 +246,16 @@ const RecordingOverlay: React.FC = () => {
   useLayoutEffect(() => {
     const el = capRef.current;
     if (!el) return;
+    glideRef.current?.stop();
     // Fade the top edge only once text actually overflows the cap.
     setOverflowing(el.scrollHeight > el.clientHeight + 1);
-    if (!pinnedRef.current) return;
-    // Lines glide up instead of jumping.
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({
-      top: el.scrollHeight,
-      behavior: still ? "auto" : "smooth",
-    });
-  }, [streamText]);
+    glideRef.current = glideText(
+      el,
+      position,
+      glideRef.current,
+      () => pinnedRef.current,
+    );
+  }, [streamText, position]);
 
   // `session` re-runs this when a new Live session starts mid-load (e.g. a
   // retry during a cold load), since the reset doesn't change the other deps.
@@ -265,6 +267,8 @@ const RecordingOverlay: React.FC = () => {
   useEffect(() => {
     pinnedRef.current = true;
     wheelUp.current = false;
+    glideRef.current?.stop();
+    glideRef.current = undefined;
     setOverflowing(false);
   }, [session]);
 
@@ -430,13 +434,9 @@ const RecordingOverlay: React.FC = () => {
                   <LiveText
                     committed={streamText.committed}
                     tentative={streamText.tentative}
+                    listening={!working && !loadingNotice && !liveNotice}
                     rewriting={working && workKind === "polishing"}
                   />
-                  {/* Drop the blinking caret once finalizing — it's no longer
-                      capturing, and a static spinner conveys the work. */}
-                  {!working && !loadingNotice && !liveNotice && (
-                    <span className="scaret" />
-                  )}
                 </p>
               </div>
             </div>

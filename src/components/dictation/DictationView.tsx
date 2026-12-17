@@ -32,7 +32,7 @@ export const DictationView: React.FC = () => {
   const [editing, setEditing] = useState<string | null>(null);
 
   const toggle = (
-    key: "audio_feedback" | "autostart_enabled",
+    key: "audio_feedback" | "autostart_enabled" | "auto_update",
     label: string,
   ) => (
     <Row label={label}>
@@ -122,6 +122,7 @@ export const DictationView: React.FC = () => {
         </Row>
         {toggle("audio_feedback", t("app.sound"))}
         {toggle("autostart_enabled", t("app.autostart"))}
+        {toggle("auto_update", t("app.autoUpdate"))}
       </div>
     </>
   );

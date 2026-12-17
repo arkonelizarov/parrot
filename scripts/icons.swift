@@ -26,8 +26,9 @@ let parrot: CGPath = {
     return path
 }()
 
-/// Fits the parrot into the middle of `rect`.
-func drawParrot(in rect: CGRect) {
+/// Fits the parrot into the middle of `rect`. `eye` draws a bigger eye over the
+/// usual one, with the pen at the eye's centre, in the parrot's own units.
+func drawParrot(in rect: CGRect, eye: (() -> Void)? = nil) {
     let context = NSGraphicsContext.current!.cgContext
     let box = parrot.boundingBoxOfPath
     let scale = min(rect.width / box.width, rect.height / box.height)
@@ -37,7 +38,23 @@ func drawParrot(in rect: CGRect) {
     context.translateBy(x: -box.midX, y: -box.midY)
     context.addPath(parrot)
     context.fillPath(using: .evenOdd)
+    if let eye {
+        context.translateBy(x: 43.5, y: -40)
+        circle(8).fill()
+        eye()
+    }
     context.restoreGState()
+}
+
+func circle(_ radius: CGFloat) -> NSBezierPath {
+    NSBezierPath(ovalIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
+}
+
+func cutOut(_ path: NSBezierPath) {
+    let context = NSGraphicsContext.current!.cgContext
+    context.setBlendMode(.destinationOut)
+    path.fill()
+    context.setBlendMode(.normal)
 }
 
 func write(_ name: String, width: Int, height: Int, draw: () -> Void) throws {
@@ -61,28 +78,33 @@ func drawAppIcon(size: CGFloat) {
 
 enum TrayState { case idle, warning, recording, transcribing }
 
-/// Menu bar icon, 23x18 pt at 4x. Idle is the parrot alone, recording is a solid
-/// badge with the parrot cut out, transcribing is an outlined badge with three dots.
-func drawTray(_ state: TrayState, color: NSColor) {
+/// Frames of a busy icon, side by side in one picture. tray.rs plays them in a loop.
+let frames = 12
+
+/// Menu bar icon, 23x18 pt at 4x. While recording the parrot's eye is a pulsing red
+/// light; while transcribing it spins. `phase` goes from 0 to 1 over the loop.
+func drawTray(_ state: TrayState, color: NSColor, phase: CGFloat = 0) {
     let context = NSGraphicsContext.current!.cgContext
-    context.scaleBy(x: 4, y: 4)
     let bounds = CGRect(x: 1, y: 1, width: 21, height: 16)
-    let badge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
     color.set()
-    badge.lineWidth = 1
     switch state {
     case .idle, .warning:
         drawParrot(in: bounds)
     case .recording:
-        badge.stroke()
-        badge.fill()
-        context.setBlendMode(.destinationOut)
-        drawParrot(in: bounds.insetBy(dx: 2, dy: 2))
+        drawParrot(in: bounds) {
+            cutOut(circle(12.5))
+            NSColor(srgbRed: 1, green: 0.23, blue: 0.19, alpha: 1).set()
+            circle(8 + 1.8 * cos(phase * 2 * .pi)).fill()
+        }
     case .transcribing:
-        badge.stroke()
-        for i in -1...1 {
-            NSBezierPath(ovalIn: CGRect(x: bounds.midX + CGFloat(i) * 5 - 1.25, y: bounds.midY - 1.25,
-                                        width: 2.5, height: 2.5)).fill()
+        drawParrot(in: bounds) {
+            cutOut(circle(13))
+            let arc = NSBezierPath()
+            let start = -360 * phase
+            arc.appendArc(withCenter: .zero, radius: 7, startAngle: start, endAngle: start + 250)
+            arc.lineWidth = 4.5
+            arc.lineCapStyle = .round
+            arc.stroke()
         }
     }
     if state == .warning {
@@ -100,7 +122,15 @@ try write("icons/logo", width: 1024, height: 1024) { drawAppIcon(size: 1024) }
 for (suffix, color) in [("", NSColor.white), ("_dark", NSColor.black)] {
     for (name, state) in [("tray_idle", TrayState.idle), ("tray_idle_warning", .warning),
                           ("tray_recording", .recording), ("tray_transcribing", .transcribing)] {
-        try write("resources/\(name)\(suffix)", width: 92, height: 72) { drawTray(state, color: color) }
+        let count = state == .recording || state == .transcribing ? frames : 1
+        try write("resources/\(name)\(suffix)", width: 92 * count, height: 72) {
+            let context = NSGraphicsContext.current!.cgContext
+            context.scaleBy(x: 4, y: 4)
+            for frame in 0..<count {
+                drawTray(state, color: color, phase: CGFloat(frame) / CGFloat(count))
+                context.translateBy(x: 23, y: 0)
+            }
+        }
     }
 }
 

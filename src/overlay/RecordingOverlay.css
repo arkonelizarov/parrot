@@ -247,6 +247,7 @@
   min-height: 0;
 }
 .stext-cap {
+  position: relative;
   /* Vertical counterpart of the .scard clamp: show fewer lines rather than clip.
      20px = cap padding (12) + card borders (2) + 6px slack for zoom rounding. */
   max-height: min(var(--ov-cap-max-h), calc(100vh - var(--ov-base-h) - 20px));
@@ -275,15 +276,19 @@
   /* Bottom-anchor the text when it's shorter than the viewport, avoiding the
      justify-content:flex-end overflow bug that makes the top unscrollable. */
   margin: auto 0 0;
+  /* The words are placed from here. */
+  position: relative;
 }
-/* Live words (LiveText.tsx). The outer span comes into focus once; the inner one
-   holds the colour. A forming word lets a drifting gradient show through, and
-   settling fades its own colour in over it. */
+/* Live words (LiveText.tsx). A forming word lets a drifting gradient show
+   through, and settling fades its own colour in over it. */
 .lword {
   display: inline-block;
-  animation: lword-in 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-.lword > span {
+.lpart {
+  position: relative;
+  display: inline-block;
+}
+.lpart > span {
   display: inline-block;
   /* Room for descenders, which the gradient would otherwise cut off. */
   padding-bottom: 0.15em;
@@ -301,22 +306,20 @@
   background-clip: text;
   transition: color 600ms ease;
 }
-.lword.forming > span {
+.lword.forming .lpart > span {
   color: transparent;
-  /* Every step repaints the word; 15 a second look the same as 60. */
-  animation: lword-drift 3.2s steps(48) infinite;
+  /* Every step repaints the word; 30 a second look the same as 60. */
+  animation: lword-drift 3.2s steps(96) infinite;
   /* Each word is a step further along, so the colour flows through the line. */
   animation-delay: calc(var(--i) * -0.27s);
 }
-@keyframes lword-in {
-  from {
-    opacity: 0;
-    filter: blur(7px);
-    transform: translateY(0.35em) scale(0.94);
-  }
-  60% {
-    filter: blur(0);
-  }
+/* The dots new letters gather from (sand.ts). */
+.lpart > canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  pointer-events: none;
 }
 @keyframes lword-drift {
   from {
@@ -327,34 +330,13 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lword,
-  .lword.forming > span {
+  .lword.forming .lpart > span {
     animation: none;
   }
 }
 .stext-cap .sloading {
   color: var(--s-muted);
 }
-.scaret {
-  display: inline-block;
-  width: 2px;
-  height: 1.02em;
-  translate: 0 3px;
-  margin-left: 1px;
-  background: linear-gradient(
-    var(--s-live-1),
-    var(--s-live-2),
-    var(--s-live-3)
-  );
-  border-radius: 2px;
-  animation: scaret-breathe 1.2s ease-in-out infinite;
-}
-@keyframes scaret-breathe {
-  50% {
-    opacity: 0.2;
-  }
-}
-
 /* base row — dot (left) | waveform (center) | timer + cancel (right).
    Same structure for pill & panel; the dot stays anchored left in both. */
 .sbase {

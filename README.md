@@ -37,7 +37,7 @@ You can change every shortcut, and the prompt behind each AI one. Parrot needs a
 
 ## Update
 
-When a new version is out, Parrot offers it at the bottom of its window and in the menu bar. One click installs it and keeps your settings, history and permissions.
+Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and its window is closed. To get it right away, click **Update** at the bottom of the window or in the menu bar. You can also switch **Auto-update** off and only get the button. Your settings, history and permissions stay.
 
 If you have 0.1.5 or older, download Parrot once more, or run this in Terminal:
 

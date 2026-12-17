@@ -71,7 +71,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
-- `updates.rs` - Checks GitHub for a newer Parrot and installs it
+- `updates.rs` - Checks GitHub for a newer Parrot and installs it by itself while nobody is using the app
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function
 - `utils.rs` - Platform detection helpers
@@ -109,7 +109,7 @@ Parrot has one small window. Think twice before adding a setting to it.
 - `transcribe-cpp` - Local speech recognition (Whisper, Parakeet, Moonshine, SenseVoice, etc.; GGML/GGUF) with GPU acceleration
 - `handy-recorder` - Microphone capture: device selection, resampling to 16 kHz, failure detection
 - `transcribe-cpp` (Silero VAD v6, CPU-only, in-process) / `earshot` - Voice Activity Detection
-- `rdev` - Global keyboard shortcuts
+- `handy-keys` (patched copy in `src-tauri/vendor`, see its `PARROT.md`) / `rdev` - Global keyboard shortcuts
 - `rodio` - Audio playback for feedback sounds
 
 ### Application Flow
@@ -230,7 +230,7 @@ Closing the main window never quits while Handy has somewhere to live; where tha
 
 ## Platform Notes
 
-- **macOS**: Metal acceleration, accessibility permissions required for keyboard shortcuts
+- **macOS**: Metal acceleration, accessibility permissions required for keyboard shortcuts. An active event tap that outlives the permission blocks every click and key on the Mac, so never run a second copy of the app (another bundle ID, an unsigned build) on someone's machine: it asks for the permission, and they end up changing it for the running Parrot
 - **Windows**: Vulkan acceleration, code signing. Implicit Vulkan layers (overlays, capture hooks) are disabled for the Handy process via `VK_LOADER_LAYERS_DISABLE=~implicit~` set in `main.rs`; opt out with `HANDY_KEEP_VULKAN_IMPLICIT_LAYERS=1` or by setting `VK_LOADER_LAYERS_DISABLE` yourself
 - **Linux**: Vulkan, limited Wayland support, overlay uses GTK layer shell (disable with `HANDY_NO_GTK_LAYER_SHELL=1`)
 - **Nix/NixOS**: the Nix package sets `HANDY_DISABLE_UPDATER=1` to force-disable the self-updater at runtime without touching the persisted setting (self-update can't work against an immutable `/nix/store`)

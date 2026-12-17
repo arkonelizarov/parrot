@@ -27,11 +27,17 @@ use log::{debug, error, info, trace, warn};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIcon;
 use tauri::{AppHandle, Manager, Theme};
+
+/// Width of one frame. A wider icon is an animation, its frames side by side, as
+/// `scripts/icons.swift` draws them.
+const FRAME_WIDTH: u32 = 92;
+/// Twelve frames a second: the loop takes one.
+const FRAME_TIME: Duration = Duration::from_millis(83);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayIconState {
@@ -84,7 +90,11 @@ struct TrayInner {
     /// An apply is scheduled on the main thread.
     pending: bool,
     /// Decoded icons by resource path so the main thread never touches disk.
-    icons: HashMap<&'static str, Image<'static>>,
+    icons: HashMap<&'static str, Vec<Image<'static>>>,
+    /// The frame of `applied_icon` on display.
+    frame: usize,
+    /// A task is playing the frames.
+    animating: bool,
     /// Handed out to each sync request in trigger order, so a slow request
     /// can't overwrite the snapshot of one that was triggered after it.
     next_seq: u64,
@@ -104,6 +114,8 @@ impl TrayState {
             applied_menu: None,
             pending: false,
             icons: HashMap::new(),
+            frame: 0,
+            animating: false,
             next_seq: 0,
             desired_seq: 0,
         }))
@@ -278,7 +290,7 @@ fn sync_tray_with(app: &AppHandle, update: impl FnOnce(&mut TrayInner)) {
             app.path()
                 .resolve(desired.icon_path, tauri::path::BaseDirectory::Resource),
         ) {
-            Ok(image) => Some(image),
+            Ok(image) => Some(split_frames(image)),
             Err(err) => {
                 error!("Failed to load tray icon '{}': {err}", desired.icon_path);
                 None
@@ -290,8 +302,8 @@ fn sync_tray_with(app: &AppHandle, update: impl FnOnce(&mut TrayInner)) {
 
     let schedule = {
         let mut inner = state.lock();
-        if let Some(image) = loaded_icon {
-            inner.icons.insert(desired.icon_path, image);
+        if let Some(frames) = loaded_icon {
+            inner.icons.insert(desired.icon_path, frames);
         }
         if seq < inner.desired_seq {
             // A request triggered after this one already stored its snapshot
@@ -368,7 +380,11 @@ fn apply_on_main(app: &AppHandle) {
             trace!("tray apply: nothing changed");
             return;
         }
-        let icon = inner.icons.get(desired.icon_path).cloned();
+        let icon = inner
+            .icons
+            .get(desired.icon_path)
+            .and_then(|frames| frames.first())
+            .cloned();
         (desired, icon, icon_changed, menu_changed)
     };
 
@@ -378,7 +394,7 @@ fn apply_on_main(app: &AppHandle) {
     let mut icon_ok = false;
     if icon_changed {
         match icon {
-            Some(image) => match tray.set_icon_with_as_template(Some(image), true) {
+            Some(image) => match show_icon(&tray, image, desired.icon_path) {
                 Ok(()) => icon_ok = true,
                 Err(err) => error!("Failed to update tray icon '{}': {err}", desired.icon_path),
             },
@@ -411,6 +427,12 @@ fn apply_on_main(app: &AppHandle) {
         let mut inner = state.lock();
         if icon_ok {
             inner.applied_icon = Some(desired.icon_path);
+            inner.frame = 0;
+            let frames = inner.icons.get(desired.icon_path).map_or(0, Vec::len);
+            if frames > 1 && !inner.animating && !reduce_motion() {
+                inner.animating = true;
+                animate(app);
+            }
         }
         if menu_ok {
             inner.applied_menu = Some(desired.menu.clone());
@@ -428,6 +450,125 @@ fn apply_on_main(app: &AppHandle) {
         desired.menu.busy,
         started.elapsed()
     );
+}
+
+/// Plays the frames of the current icon until one without any is shown.
+fn animate(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(FRAME_TIME).await;
+            let Some(state) = app.try_state::<TrayState>() else {
+                return;
+            };
+            if !state.lock().animating {
+                return;
+            }
+            let handle = app.clone();
+            if app
+                .run_on_main_thread(move || show_next_frame(&handle))
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+}
+
+/// Runs on the main thread, like every other change to the icon.
+fn show_next_frame(app: &AppHandle) {
+    let (Some(state), Some(tray)) = (app.try_state::<TrayState>(), app.try_state::<TrayIcon>())
+    else {
+        return;
+    };
+    let next = {
+        let mut inner = state.lock();
+        let Some(path) = inner.applied_icon else {
+            return;
+        };
+        let count = inner.icons.get(path).map_or(0, Vec::len);
+        if count > 1 {
+            inner.frame = (inner.frame + 1) % count;
+            Some((inner.icons[path][inner.frame].clone(), path))
+        } else {
+            inner.animating = false;
+            None
+        }
+    };
+    if let Some((image, path)) = next {
+        if let Err(err) = show_icon(&tray, image, path) {
+            trace!("Failed to show a tray frame: {err}");
+        }
+    }
+}
+
+/// macOS colours a template icon to suit the menu bar, but then in one colour
+/// only. The recording icon has a red light, so it's given the right ink here.
+fn show_icon(tray: &TrayIcon, image: Image<'static>, path: &str) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    if path.contains("recording") {
+        let ink = if menu_bar_is_dark(tray) { 255 } else { 0 };
+        return tray.set_icon_with_as_template(Some(with_ink(&image, ink)), false);
+    }
+    let _ = path;
+    tray.set_icon_with_as_template(Some(image), true)
+}
+
+/// Repaints the black or white parts of an icon, leaving the coloured ones.
+#[cfg(any(target_os = "macos", test))]
+fn with_ink(image: &Image<'_>, ink: u8) -> Image<'static> {
+    let mut rgba = image.rgba().to_vec();
+    for pixel in rgba.chunks_exact_mut(4) {
+        if pixel[0] == pixel[1] && pixel[1] == pixel[2] {
+            pixel[..3].fill(ink);
+        }
+    }
+    Image::new_owned(rgba, image.width(), image.height())
+}
+
+/// The menu bar follows the wallpaper behind it, not the system's theme.
+#[cfg(target_os = "macos")]
+fn menu_bar_is_dark(tray: &TrayIcon) -> bool {
+    use objc2_app_kit::NSAppearanceCustomization;
+
+    tray.with_inner_tray_icon(|tray| {
+        let mtm = objc2::MainThreadMarker::new()?;
+        let button = tray.ns_status_item()?.button(mtm)?;
+        let name = button.effectiveAppearance().name();
+        Some(name.to_string().contains("Dark"))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(true)
+}
+
+/// "Reduce motion" in the system's accessibility settings.
+fn reduce_motion() -> bool {
+    #[cfg(target_os = "macos")]
+    return objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Cuts an icon into its frames; one that isn't animated has just the one.
+fn split_frames(image: Image<'static>) -> Vec<Image<'static>> {
+    let (width, height) = (image.width(), image.height());
+    if width <= FRAME_WIDTH || width % FRAME_WIDTH != 0 {
+        return vec![image];
+    }
+    let (row, frame_row) = (width as usize * 4, FRAME_WIDTH as usize * 4);
+    (0..(width / FRAME_WIDTH) as usize)
+        .map(|frame| {
+            let start = frame * frame_row;
+            let rgba = image
+                .rgba()
+                .chunks_exact(row)
+                .flat_map(|line| &line[start..start + frame_row])
+                .copied()
+                .collect();
+            Image::new_owned(rgba, FRAME_WIDTH, height)
+        })
+        .collect()
 }
 
 fn load_tray_icon(resolved_icon_path: tauri::Result<PathBuf>) -> tauri::Result<Image<'static>> {
@@ -671,6 +812,7 @@ mod startup_tests {
 #[cfg(test)]
 mod tests {
     use super::{get_icon_path, load_tray_icon, AppTheme, MenuInputs, TrayDesired, TrayIconState};
+    use super::{split_frames, with_ink, Image};
 
     fn inputs(busy: bool) -> MenuInputs {
         MenuInputs {
@@ -692,6 +834,33 @@ mod tests {
         let dir = tempfile::tempdir().expect("failed to create tempdir");
         let missing = dir.path().join("does_not_exist.png");
         assert!(load_tray_icon(Ok(missing)).is_err());
+    }
+
+    #[test]
+    fn busy_icons_are_animations_and_keep_their_red_light() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let frames = |path: &str| split_frames(Image::from_path(root.join(path)).unwrap());
+        assert_eq!(frames("resources/tray_idle.png").len(), 1);
+        assert_eq!(frames("resources/say.png").len(), 1);
+        for path in [
+            "resources/tray_recording.png",
+            "resources/tray_transcribing_dark.png",
+        ] {
+            let frames = frames(path);
+            assert_eq!(frames.len(), 12, "{path}");
+            assert!(frames.iter().all(|f| (f.width(), f.height()) == (92, 72)));
+            assert_ne!(frames[0].rgba(), frames[6].rgba(), "{path}");
+        }
+
+        let light = frames("resources/tray_recording.png").remove(0);
+        let dark = with_ink(&light, 0);
+        let count = |image: &Image<'_>, test: fn(&[u8]) -> bool| {
+            image.rgba().chunks_exact(4).filter(|p| test(p)).count()
+        };
+        let red = |p: &[u8]| p[3] > 200 && p[0] > 200 && p[1] < 100;
+        assert!(count(&light, red) > 50);
+        assert_eq!(count(&light, red), count(&dark, red));
+        assert_eq!(count(&dark, |p| p[3] > 200 && p[1] > 200), 0);
     }
 
     #[test]

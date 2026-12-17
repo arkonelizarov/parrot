@@ -1,23 +1,36 @@
-//! Keeps Parrot up to date. It asks GitHub for the latest release now and then,
-//! the window and the tray offer a newer one, and installing it takes one
-//! click. `scripts/release.sh` publishes the feed this reads.
+//! Keeps Parrot up to date. It asks GitHub for the latest release now and then
+//! and installs a newer one by itself while nobody is using the app, unless
+//! Auto-update is off. Until then the window and the tray offer it for one click. `scripts/release.sh` publishes
+//! the feed this reads.
 
+#[cfg(target_os = "macos")]
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use log::{debug, info, warn};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_specta::Event;
 
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-use crate::{settings, tray};
+use crate::{cli::CliArgs, settings, tray};
 
 /// Leaves the start to loading the model and the shortcuts.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
-const CHECK_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
+const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How often to see whether a check is due or an update can go in. Timers stand
+/// still while the Mac sleeps, so a check is due by the clock on the wall.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// Each try downloads the whole app again.
+const MAX_TRIES: u32 = 3;
+
+/// Tell the Parrot started after an update what was installed, and whether the
+/// window was closed.
+const UPDATED_TO: &str = "HANDY_UPDATED_TO";
+const UPDATED_HIDDEN: &str = "HANDY_UPDATED_HIDDEN";
 
 /// The release to offer, if there is one, and whether it's being installed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
@@ -60,6 +73,17 @@ fn change(app: &AppHandle, update: impl FnOnce(&mut UpdateStatus)) -> bool {
     true
 }
 
+/// Parrot starts again with the arguments it had. After an update it must not open
+/// a window nobody asked for, or start recording.
+pub fn adjust_args_after_update(args: &mut CliArgs) {
+    if std::env::var_os(UPDATED_TO).is_none() {
+        return;
+    }
+    args.start_hidden = std::env::var_os(UPDATED_HIDDEN).is_some();
+    args.toggle_transcription = false;
+    args.toggle_post_process = false;
+}
+
 /// Looks for updates for as long as Parrot runs. Never in a debug build, which an
 /// update would replace.
 pub fn watch(app: &AppHandle) {
@@ -69,16 +93,134 @@ pub fn watch(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
+        let mut checked: Option<SystemTime> = None;
+        let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
             if settings::update_checks_effectively_enabled(&settings::get_settings(&app)) {
-                // Being offline is no news, the next check is soon enough.
-                if let Err(e) = check(&app).await {
-                    debug!("Could not check for an update: {e}");
+                if is_due(checked, SystemTime::now()) {
+                    checked = Some(SystemTime::now());
+                    // Being offline is no news, the next check is soon enough.
+                    if let Err(e) = check(&app).await {
+                        debug!("Could not check for an update: {e}");
+                    }
+                }
+                if let Some(version) = offered(&app) {
+                    let wanted = settings::get_settings(&app).auto_update;
+                    if wanted
+                        && is_unattended(&app)
+                        && can_replace_itself()
+                        && tries.allow(&version)
+                    {
+                        install_by_itself(&app, &mut tries).await;
+                    }
                 }
             }
-            tokio::time::sleep(CHECK_EVERY).await;
+            tokio::time::sleep(LOOK_EVERY).await;
         }
     });
+}
+
+fn is_due(checked: Option<SystemTime>, now: SystemTime) -> bool {
+    match checked.map(|at| now.duration_since(at)) {
+        Some(Ok(since)) => since >= CHECK_EVERY,
+        // Never checked, or the clock was set back.
+        _ => true,
+    }
+}
+
+/// Counts failed installs, so a broken release isn't downloaded over and over.
+#[derive(Default)]
+struct Tries {
+    version: String,
+    failed: u32,
+}
+
+impl Tries {
+    /// A release that was just installed and is still offered would restart Parrot
+    /// forever, so that one is left to the user.
+    fn after_start(installed: Option<String>) -> Self {
+        match installed {
+            Some(version) => Self {
+                version,
+                failed: MAX_TRIES,
+            },
+            None => Self::default(),
+        }
+    }
+
+    fn allow(&mut self, version: &str) -> bool {
+        if self.version != version {
+            self.version = version.to_string();
+            self.failed = 0;
+        }
+        self.failed < MAX_TRIES
+    }
+}
+
+/// Whether a restart would go unnoticed: no dictation, and the window is closed.
+fn is_unattended(app: &AppHandle) -> bool {
+    !tray::dictation_in_progress(app) && !window_is_open(app)
+}
+
+fn window_is_open(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|window| window.is_visible().unwrap_or(false))
+}
+
+/// Without these rights, installing asks for the password of the Mac. That must
+/// only follow a click.
+#[cfg(target_os = "macos")]
+fn can_replace_itself() -> bool {
+    let Ok(binary) = std::env::current_exe() else {
+        return false;
+    };
+    // Parrot.app/Contents/MacOS/Parrot
+    binary.ancestors().nth(3).is_some_and(|bundle| {
+        bundle.extension().is_some_and(|ext| ext == "app")
+            && is_writable(bundle)
+            && bundle.parent().is_some_and(is_writable)
+    })
+}
+
+/// The installers of other systems may show windows of their own.
+#[cfg(not(target_os = "macos"))]
+fn can_replace_itself() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn is_writable(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes())
+        // SAFETY: the string is valid and ends with a zero for the whole call.
+        .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
+}
+
+/// Failing is only logged: the user didn't ask for it, and still sees the offer.
+async fn install_by_itself(app: &AppHandle, tries: &mut Tries) {
+    if !change(app, |status| status.installing = true) {
+        return;
+    }
+    match download(app).await {
+        Ok(Some((update, bytes))) => {
+            wait_for_dictation(app).await;
+            if window_is_open(app) {
+                debug!("The window was opened, the update waits");
+            } else if let Err(e) = replace_and_restart(app, &update, bytes) {
+                warn!("Could not update by itself: {e}");
+                tries.failed += 1;
+            }
+            change(app, |status| status.installing = false);
+        }
+        Ok(None) => {
+            change(app, |status| *status = UpdateStatus::default());
+        }
+        Err(e) => {
+            warn!("Could not download the update: {e}");
+            tries.failed += 1;
+            change(app, |status| status.installing = false);
+        }
+    }
 }
 
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
@@ -104,39 +246,60 @@ pub fn install(app: &AppHandle) {
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        match download_and_replace(&app).await {
-            Ok(true) => {
-                info!("Updated, restarting");
-                app.restart();
+        let result = match download(&app).await {
+            Ok(Some((update, bytes))) => {
+                wait_for_dictation(&app).await;
+                replace_and_restart(&app, &update, bytes)
             }
-            Ok(false) => {
+            Ok(None) => {
                 change(&app, |status| *status = UpdateStatus::default());
+                Ok(())
             }
-            Err(e) => {
-                warn!("Could not update: {e}");
-                change(&app, |status| status.installing = false);
-                notices::raise(
-                    &app,
-                    Notice::new(NoticeCode::UpdateFailed, NoticeSource::Update)
-                        .with_detail(e.to_string()),
-                );
-            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            warn!("Could not update: {e}");
+            change(&app, |status| status.installing = false);
+            notices::raise(
+                &app,
+                Notice::new(NoticeCode::UpdateFailed, NoticeSource::Update)
+                    .with_detail(e.to_string()),
+            );
         }
     });
 }
 
-/// `false` if there turned out to be nothing newer.
-async fn download_and_replace(app: &AppHandle) -> tauri_plugin_updater::Result<bool> {
+/// `None` if there turned out to be nothing newer.
+async fn download(app: &AppHandle) -> tauri_plugin_updater::Result<Option<(Update, Vec<u8>)>> {
     let Some(update) = app.updater()?.check().await? else {
-        return Ok(false);
+        return Ok(None);
     };
     let bytes = update.download(|_, _| {}, || {}).await?;
-    // The restart would lose what is being said.
+    Ok(Some((update, bytes)))
+}
+
+/// The restart would lose what is being said.
+async fn wait_for_dictation(app: &AppHandle) {
     while tray::dictation_in_progress(app) {
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
+}
+
+/// Only returns if it fails.
+fn replace_and_restart(
+    app: &AppHandle,
+    update: &Update,
+    bytes: Vec<u8>,
+) -> tauri_plugin_updater::Result<()> {
     update.install(bytes)?;
-    Ok(true)
+    info!("Updated to {}, restarting", update.version);
+    std::env::set_var(UPDATED_TO, &update.version);
+    if window_is_open(app) {
+        std::env::remove_var(UPDATED_HIDDEN);
+    } else {
+        std::env::set_var(UPDATED_HIDDEN, "1");
+    }
+    app.restart()
 }
 
 #[tauri::command]
@@ -149,4 +312,37 @@ pub fn get_update_status(state: State<'_, UpdateState>) -> UpdateStatus {
 #[specta::specta]
 pub fn install_update(app: AppHandle) {
     install(&app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checks_by_the_clock() {
+        let now = SystemTime::now();
+        assert!(is_due(None, now));
+        assert!(!is_due(Some(now - CHECK_EVERY / 2), now));
+        assert!(is_due(Some(now - CHECK_EVERY), now));
+        // The clock was set back.
+        assert!(is_due(Some(now + CHECK_EVERY), now));
+    }
+
+    #[test]
+    fn gives_up_on_a_release_that_keeps_failing() {
+        let mut tries = Tries::after_start(None);
+        for _ in 0..MAX_TRIES {
+            assert!(tries.allow("1.0.1"));
+            tries.failed += 1;
+        }
+        assert!(!tries.allow("1.0.1"));
+        assert!(tries.allow("1.0.2"));
+    }
+
+    #[test]
+    fn never_installs_the_same_release_twice_in_a_row() {
+        let mut tries = Tries::after_start(Some("1.0.1".into()));
+        assert!(!tries.allow("1.0.1"));
+        assert!(tries.allow("1.0.2"));
+    }
 }

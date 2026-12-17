@@ -12,6 +12,7 @@
     "copy": "Keep the last text on the clipboard",
     "sound": "Sounds when recording starts and ends",
     "autostart": "Open at login",
+    "autoUpdate": "Auto-update",
     "shortcut": {
       "how": "Hold the keys while you speak, or press once to start and once to stop.",
       "plain": "Dictate",
