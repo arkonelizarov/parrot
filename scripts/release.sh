@@ -28,7 +28,8 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app
 APP=src-tauri/target/release/bundle/macos/Say.app
 codesign --verify --deep --strict "$APP"
 
-ZIP=src-tauri/target/release/bundle/Say-$VERSION-$(uname -m).zip
+# The same name every time: the README links to the latest one.
+ZIP=src-tauri/target/release/bundle/Say.zip
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 gh release create "$TAG" "$ZIP" --repo "$REPO" --target "$(git rev-parse HEAD)" \

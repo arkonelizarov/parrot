@@ -1,60 +1,40 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="Say icon">
+
 # Say
 
-Dictation for your computer: hold a shortcut, talk, and the text lands where your cursor is. Speech is recognized on your own machine.
+**Very simple dictation for the Mac, in Russian and English.**
 
-Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, used under the MIT license. It is not affiliated with or endorsed by Handy. Handy's own README is kept in [docs/handy-readme.md](docs/handy-readme.md).
+Press a shortcut, talk, and the text appears where your cursor is.
 
-## What differs from Handy
+### [Download for Mac](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip)
 
-- One small window: how to dictate, a handful of settings, and the history. Everything else Handy lets you configure keeps its default.
-- Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
-- Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
-- A sound when recording starts.
-- Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings.
-- Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
-- What you said stays on the clipboard, so you can paste it again.
-- The text shows up on the overlay while you speak.
-- No update checks yet: Say has no release feed. See `HAS_UPDATE_FEED` in `src-tauri/src/settings.rs`.
+<img src="docs/screenshot.png" width="460" alt="The Say window: three shortcuts for dictation, an instruction for AI and a translation to English, and a few settings below">
 
-## Build
+</div>
 
-Needs Rust, Bun, CMake and Xcode. [BUILD.md](BUILD.md) has the details for each platform.
+## What it does
 
-```bash
-bun install
-mkdir -p src-tauri/resources/models
-curl -L -o src-tauri/resources/models/silero-vad-v6.2-F32.gguf https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/main/silero-vad-v6.2-F32.gguf
-CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app
-```
+- **Dictate.** Types what you said. Mix Russian and English as you like, there is nothing to switch.
+- **Instruction for AI.** Turns loose speech into a clear task: no filler, no swearing, nothing lost. It also tells the AI how irritated you are.
+- **Translate to English.** Say it in Russian, get well-structured, natural English.
 
-On macOS, set `APPLE_SIGNING_IDENTITY` to a certificate from `security find-identity -v -p codesigning` when you build. Without it every build gets a new signature, and macOS forgets the Accessibility permission each time.
+You see your words while you speak, and the last text stays on the clipboard.
 
-## The two AI shortcuts
+## Private by design
 
-They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras, pasted into the window. Only the recognized text goes to that service, never the audio, and only for these two shortcuts. The key is kept in the macOS Keychain; on other systems it is in Say's settings file. Edit prompt changes what the AI does with your words; the standard prompts are in `src-tauri/src/prompts/`.
+Your voice never leaves your Mac: speech is recognized on it, even offline. The two AI shortcuts send only the recognized text, to the AI service you choose, with your own API key. The key is kept in the macOS Keychain.
 
-## Release
+## Get started
 
-Raise `version` in `src-tauri/tauri.conf.json`, commit, push, then:
+1. [Download Say](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip), move it to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
+2. Allow the microphone and Accessibility, and let Say download its speech model, about 250 MB.
+3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
+4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.
 
-```bash
-scripts/release.sh notes.md
-```
+You can change every shortcut, and the prompt behind each AI one. Say needs a Mac with Apple silicon.
 
-It builds and signs Say on your Mac and publishes it on GitHub. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
+---
 
-## Icons
-
-The lettering is "say" in Merchant Black, stored as outlines in `src/components/icons/sayPath.ts`.
-
-```bash
-swift scripts/icons.swift && bunx tauri icon src-tauri/icons/logo.png
-```
-
-## Taking changes from Handy
-
-```bash
-git fetch upstream && git merge upstream/main
-```
-
-Internal names such as the `handy` crate and the `HANDY_*` variables are unchanged to keep merges small. Most of Handy's interface and its other languages are deleted here, so upstream changes to those files will conflict; keep them deleted.
+<sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Say is not affiliated with or endorsed by Handy.</sub>
