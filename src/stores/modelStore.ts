@@ -4,6 +4,7 @@ import { produce } from "immer";
 import { listen } from "@tauri-apps/api/event";
 import { commands, type ModelInfo } from "@/bindings";
 import i18n from "@/i18n";
+import { makeStallWatch } from "@/lib/models/stalledDownloads";
 import { notify, useNoticeStore } from "@/stores/noticeStore";
 
 const downloadNoticeKey = (modelId: string) => `model-download:${modelId}`;
@@ -24,6 +25,8 @@ interface ModelsStore {
   downloadingModels: Record<string, true>;
   verifyingModels: Record<string, true>;
   downloadProgress: Record<string, DownloadProgress>;
+  /** Downloads receiving no data right now; the backend keeps retrying. */
+  stalledDownloads: Record<string, true>;
   loading: boolean;
   error: string | null;
   initialized: boolean;
@@ -57,6 +60,7 @@ export const useModelStore = create<ModelsStore>()(
     downloadingModels: {},
     verifyingModels: {},
     downloadProgress: {},
+    stalledDownloads: {},
     loading: true,
     error: null,
     initialized: false,
@@ -345,6 +349,31 @@ export const useModelStore = create<ModelsStore>()(
         get().loadModels();
         get().loadCurrentModel();
       });
+
+      // Judged every second; the store changes only when the answer does.
+      const stalledNow = makeStallWatch();
+      setInterval(() => {
+        const s = get();
+        const downloads: Record<string, DownloadProgress | undefined> = {
+          ...s.downloadProgress,
+        };
+        for (const id of Object.keys(s.downloadingModels))
+          downloads[id] ??= undefined;
+        for (const id of Object.keys(s.verifyingModels)) delete downloads[id];
+
+        const stalled = stalledNow(downloads, Date.now());
+        const known = Object.keys(s.stalledDownloads);
+        if (
+          stalled.length === known.length &&
+          stalled.every((id) => id in s.stalledDownloads)
+        )
+          return;
+        set({
+          stalledDownloads: Object.fromEntries(
+            stalled.map((id) => [id, true as const]),
+          ),
+        });
+      }, 1000);
 
       set({ initialized: true });
     },

@@ -14,7 +14,6 @@ import { NoticeBadgeIcon } from "@/components/icons/NoticeBadgeIcon";
 import i18n, { syncLanguageFromSettings } from "@/i18n";
 import { noticeDisplay } from "@/lib/notices";
 import type { ModelStateEvent } from "@/lib/types/events";
-import { getLanguageDirection } from "@/lib/utils/rtl";
 
 type OverlayState =
   | "recording"
@@ -90,7 +89,6 @@ const RecordingOverlay: React.FC = () => {
   // until they scroll back down.
   const capRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
-  const direction = getLanguageDirection(i18n.language);
 
   useEffect(() => {
     const setupEventListeners = async () => {
@@ -377,7 +375,7 @@ const RecordingOverlay: React.FC = () => {
     const collapsed = working && !hasText;
 
     return (
-      <div dir={direction} className={`ov-stage ${position}`}>
+      <div className={`ov-stage ${position}`}>
         {noticeProbe}
         <div
           key={session}
@@ -437,10 +435,7 @@ const RecordingOverlay: React.FC = () => {
     state === "processing" ? t("overlay.processing") : transcribingLabel;
 
   return (
-    <div
-      dir={direction}
-      className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}
-    >
+    <div className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}>
       {noticeProbe}
       <div
         className={`scard compact ${working && isVisible ? "cworking" : ""} ${noticeClass}`}

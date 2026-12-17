@@ -13,7 +13,6 @@ pub mod engine_supervisor;
 mod helpers;
 mod input;
 mod language_detection;
-mod languages;
 mod llm_client;
 mod managers;
 mod memory;
@@ -57,7 +56,7 @@ use tauri::image::Image;
 pub use transcription_coordinator::TranscriptionCoordinator;
 
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Listener, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_log::{Builder as LogBuilder, RotationStrategy, Target, TargetKind};
 
@@ -298,28 +297,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "notice" => {
                 show_main_window(app);
             }
-            "check_updates" => {
-                let settings = settings::get_settings(app);
-                if settings::update_checks_effectively_enabled(&settings) {
-                    show_main_window(app);
-                    let _ = app.emit("check-for-updates", ());
-                }
-            }
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);
-            }
-            "unload_model" => {
-                let transcription_manager = app.state::<Arc<TranscriptionManager>>();
-                if !transcription_manager.is_model_loaded() {
-                    log::warn!("No model is currently loaded.");
-                    return;
-                }
-                if let Err(e) = transcription_manager.ensure_model_unlocked() {
-                    log::warn!("{}", e);
-                    return;
-                }
-                transcription_manager.request_unload();
-                log::info!("Model unloaded via tray.");
             }
             "cancel" => {
                 use crate::utils::cancel_current_operation;
@@ -329,36 +308,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             }
             "quit" => {
                 app.exit(0);
-            }
-            id if id.starts_with("model_select:") => {
-                let model_id = id.strip_prefix("model_select:").unwrap().to_string();
-                let current_model = settings::get_settings(app).selected_model;
-                if model_id == current_model {
-                    return;
-                }
-                let app_clone = app.clone();
-                std::thread::spawn(move || {
-                    match commands::models::switch_active_model(&app_clone, &model_id) {
-                        Ok(()) => {
-                            log::info!("Model switched to {} via tray.", model_id);
-                        }
-                        Err(e) => {
-                            log::error!("Failed to switch model via tray: {}", e);
-                        }
-                    }
-                    tray::update_tray_menu(&app_clone);
-                });
-            }
-            id if id.starts_with("language_select:") => {
-                let language = id.strip_prefix("language_select:").unwrap().to_string();
-                if let Err(e) =
-                    shortcut::change_selected_language_setting(app.clone(), language.clone())
-                {
-                    log::error!("Failed to switch language via tray: {}", e);
-                    return;
-                }
-                log::info!("Language switched to {} via tray.", language);
-                tray::rebuild_tray_menu(app);
             }
             _ => {}
         })
@@ -371,20 +320,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     if !tray::tray_enabled_for(app_handle) {
         tray::set_tray_visibility(app_handle, false);
-    }
-
-    // Refresh tray menu when model state changes
-    let app_handle_for_listener = app_handle.clone();
-    app_handle.listen("model-state-changed", move |_| {
-        tray::update_tray_menu(&app_handle_for_listener);
-    });
-    // A download or delete can change what the language submenu offers (the
-    // language detector arriving makes Auto usable).
-    for event in ["model-download-complete", "model-deleted"] {
-        let app_handle_for_listener = app_handle.clone();
-        app_handle.listen(event, move |_| {
-            tray::update_tray_menu(&app_handle_for_listener);
-        });
     }
 
     // Apply the autostart preference (SMAppService login item on macOS 13+,

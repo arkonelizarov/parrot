@@ -32,15 +32,6 @@
   --color-line-strong: var(--color-line-strong);
 }
 
-/* Noto Sans CJK subset (see src/lib/utils/cjkFont.ts): Windows' CJK fonts
-   have no semibold to match Segoe UI. */
-@font-face {
-  font-family: "Say CJK Subset";
-  src: url("./assets/fonts/cjk-subset.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: block;
-}
-
 /* Onboarding's scale in px (rem steps land on fractions at a 15px root).
    Names avoid Tailwind's defaults, which Settings still uses. */
 @theme {
@@ -50,10 +41,6 @@
   --font-ui:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
     "Noto Sans", sans-serif;
-  --font-cjk-subset:
-    "Say CJK Subset", -apple-system, "Segoe UI Variable Text", "Segoe UI",
-    system-ui, sans-serif;
-
   --text-title: 26px; /* screen titles */
   --text-name: 15px; /* the model name on Model's Full card */
   --text-row: 17px; /* row titles */
@@ -233,11 +220,6 @@
     /* Just a bit darker than the (already dark) background, keeping its warm tint */
     --color-log-surface: color-mix(in srgb, var(--color-background), black 15%);
   }
-}
-
-/* macOS's own CJK fonts already share their weights. */
-:root[data-platform="macos"] {
-  --font-cjk-subset: var(--font-ui);
 }
 
 /* macOS - tint native overlay scrollbar thumb */

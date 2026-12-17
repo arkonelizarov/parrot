@@ -1,365 +1,121 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useState,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { platform } from "@tauri-apps/plugin-os";
-import {
-  checkAccessibilityPermission,
-  checkMicrophonePermission,
-} from "tauri-plugin-macos-permissions-api";
 import "./App.css";
-import SecureInputWarning from "./components/SecureInputWarning";
-import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
-import ModelMigration from "./components/onboarding/ModelMigration";
-import {
-  ReplaceModel,
-  ReturningPermissions,
-} from "./components/onboarding/StandaloneScreens";
-import {
-  clearOnboardingProgress,
-  type OnboardingStep as OnboardingPreviewStep,
-} from "./components/onboarding/onboardingStore";
-import { DebugSettings, ModelsSettings } from "./components/settings";
-import { ErrorBoundary } from "./components/ErrorBoundary";
-import { FileDropOverlay } from "./components/FileDropOverlay";
-import { Sidebar, SidebarSection, SECTIONS_CONFIG } from "./components/Sidebar";
-import { WhatsNewGate } from "./components/whats-new";
-import { useSettings } from "./hooks/useSettings";
-import { useSettingsStore } from "./stores/settingsStore";
 import { commands } from "@/bindings";
-import { deleteRetiredModel } from "@/lib/models/retired";
+import { DictationView } from "@/components/dictation/DictationView";
+import NoticeChip from "@/components/footer/NoticeChip";
+import { HistoryView } from "@/components/history/HistoryView";
 import { NoticePanel } from "@/components/notices/NoticePanel";
-import { getLanguageDirection, initializeRTL } from "@/lib/utils/rtl";
+import SecureInputWarning from "@/components/SecureInputWarning";
+import { SetupScreen } from "@/components/setup/SetupScreen";
+import { usePermissions } from "@/components/setup/usePermissions";
+import { Segmented } from "@/components/ui/Segmented";
+import { useSettingsStore } from "@/stores/settingsStore";
 
-// flow is first-run onboarding; the rest are single screens for returning users.
-type OnboardingStep =
-  | "flow"
-  | "permissions"
-  | "migration"
-  | "replaceModel"
-  | "done";
+type View = "dictation" | "history";
 
-const renderSettingsContent = (
-  section: SidebarSection,
-  onPreviewOnboarding: (step: OnboardingPreviewStep) => void,
-  onRunOnboarding: () => void,
-  onRunModelMigration: () => void,
-  onSectionChange: (section: SidebarSection) => void,
-) => {
-  if (section === "models") {
-    return (
-      <ModelsSettings onChangeLanguages={() => onSectionChange("general")} />
-    );
-  }
-  if (section === "debug") {
-    return (
-      <DebugSettings
-        onPreviewOnboarding={onPreviewOnboarding}
-        onRunOnboarding={onRunOnboarding}
-        onRunModelMigration={onRunModelMigration}
-      />
-    );
-  }
+/** The whole window: how to dictate and a few settings, or what was dictated. */
+const MainWindow: React.FC = () => {
+  const { t } = useTranslation();
+  const [view, setView] = useState<View>("dictation");
+  const scrollRef = useRef<HTMLElement>(null);
 
-  const ActiveComponent =
-    SECTIONS_CONFIG[section]?.component || SECTIONS_CONFIG.general.component;
-  return <ActiveComponent />;
+  useEffect(() => scrollRef.current?.scrollTo({ top: 0 }), [view]);
+
+  // After the permissions, so macOS doesn't ask on its own.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    Promise.all([
+      commands.initializeEnigo(),
+      commands.initializeShortcuts(),
+    ]).catch((e) => console.warn("Failed to initialize:", e));
+    void useSettingsStore.getState().refreshAudioDevices();
+  }, []);
+
+  return (
+    <div className="flex h-screen cursor-default select-none flex-col">
+      <header
+        data-tauri-drag-region
+        className="flex h-[48px] shrink-0 items-center justify-center"
+      >
+        <Segmented
+          ariaLabel={t("app.views")}
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "dictation", label: t("app.dictation") },
+            { value: "history", label: t("app.history.title") },
+          ]}
+        />
+      </header>
+      <main ref={scrollRef} className="flex-1 overflow-y-auto px-[22px]">
+        <SecureInputWarning />
+        {view === "dictation" ? <DictationView /> : <HistoryView />}
+      </main>
+      <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-3">
+        <span>{t("app.private")}</span>
+        <NoticeChip />
+      </footer>
+    </div>
+  );
 };
 
 function App() {
-  const { t, i18n } = useTranslation();
-  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(
-    null,
-  );
-  const [onboardingPreview, setOnboardingPreview] =
-    useState<OnboardingPreviewStep | null>(null);
-  // Set when a returning user's selected model is a retired (ONNX) model that
-  // is still on disk: they must update it before the app can transcribe.
-  const [migrationModelId, setMigrationModelId] = useState<string | null>(null);
-  const [currentSection, setCurrentSection] =
-    useState<SidebarSection>("general");
-  const showHistory = useCallback(() => setCurrentSection("history"), []);
-  const { settings, updateSetting } = useSettings();
-  const direction = getLanguageDirection(i18n.language);
-  const refreshAudioDevices = useSettingsStore(
-    (state) => state.refreshAudioDevices,
-  );
-  const refreshOutputDevices = useSettingsStore(
-    (state) => state.refreshOutputDevices,
-  );
-  const hasCompletedPostOnboardingInit = useRef(false);
-  const settingsScrollRef = useRef<HTMLDivElement>(null);
-  // Reset the scroll position whenever the active section changes.
-  useLayoutEffect(() => {
-    settingsScrollRef.current?.scrollTo({ top: 0 });
-  }, [currentSection]);
+  const permissions = usePermissions();
+  // Null until the settings are read.
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  // Finished in this run; until then a missing permission brings setup back.
+  const [finished, setFinished] = useState(false);
 
   useEffect(() => {
-    checkOnboardingStatus();
+    commands
+      .getAppSettings()
+      .then((result) =>
+        setOnboarded(
+          result.status === "ok" && result.data.onboarding_completed === true,
+        ),
+      )
+      .catch((e) => {
+        console.error("Failed to read the settings:", e);
+        setOnboarded(false);
+      });
   }, []);
 
-  // Initialize RTL direction when language changes
+  const known = onboarded !== null && permissions.checked;
+  const setup = known && !finished && (!onboarded || permissions.needed);
+
+  // It may have started hidden, where nobody would see what's missing.
   useEffect(() => {
-    initializeRTL(i18n.language);
-  }, [i18n.language]);
+    if (!setup) return;
+    commands
+      .showMainWindowCommand()
+      .catch((e) => console.warn("Failed to show the window for setup:", e));
+  }, [setup]);
 
-  // Initialize Enigo, shortcuts, and refresh audio devices when main app loads
-  useEffect(() => {
-    if (onboardingStep === "done" && !hasCompletedPostOnboardingInit.current) {
-      hasCompletedPostOnboardingInit.current = true;
-      Promise.all([
-        commands.initializeEnigo(),
-        commands.initializeShortcuts(),
-      ]).catch((e) => {
-        console.warn("Failed to initialize:", e);
-      });
-      refreshAudioDevices();
-      refreshOutputDevices();
-    }
-  }, [onboardingStep, refreshAudioDevices, refreshOutputDevices]);
-
-  // Handle keyboard shortcuts for debug mode toggle
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      // Check for Ctrl+Shift+D (Windows/Linux) or Cmd+Shift+D (macOS)
-      const isDebugShortcut =
-        event.shiftKey &&
-        event.key.toLowerCase() === "d" &&
-        (event.ctrlKey || event.metaKey);
-
-      if (isDebugShortcut) {
-        event.preventDefault();
-        const currentDebugMode = settings?.debug_mode ?? false;
-        updateSetting("debug_mode", !currentDebugMode);
-      }
-    };
-
-    // Add event listener when component mounts
-    document.addEventListener("keydown", handleKeyDown);
-
-    // Cleanup event listener when component unmounts
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [settings?.debug_mode, updateSetting]);
-
-  const revealMainWindowForPermissions = async () => {
-    try {
-      await commands.showMainWindowCommand();
-    } catch (e) {
-      console.warn("Failed to show main window for permission onboarding:", e);
-    }
+  const finish = async () => {
+    if (!onboarded) await commands.completeOnboarding();
+    setFinished(true);
   };
 
-  const getMigrationModelId = async (
-    selectedModel: string,
-  ): Promise<string | null> => {
-    const retired = await commands.getRetiredModels();
-    return retired.some((m) => m.id === selectedModel) ? selectedModel : null;
-  };
-
-  // Returning users land in the app unless their model needs updating. The
-  // window may start hidden, so bring it forward for the update screen.
-  const finishReturningUser = async (retiredModelId: string | null) => {
-    if (retiredModelId) {
-      await revealMainWindowForPermissions();
-      setOnboardingStep("migration");
-    } else {
-      setOnboardingStep("done");
-    }
-  };
-
-  const checkOnboardingStatus = async () => {
-    try {
-      const settingsResult = await commands.getAppSettings();
-      const hasCompletedOnboarding =
-        settingsResult.status === "ok" &&
-        settingsResult.data.onboarding_completed === true;
-      const currentPlatform = platform();
-
-      if (hasCompletedOnboarding) {
-        // Returning user - check if they need to grant permissions first
-        const retiredModelId = await getMigrationModelId(
-          settingsResult.data.selected_model ?? "",
-        );
-        setMigrationModelId(retiredModelId);
-
-        if (currentPlatform === "macos") {
-          try {
-            const [hasAccessibility, hasMicrophone] = await Promise.all([
-              checkAccessibilityPermission(),
-              checkMicrophonePermission(),
-            ]);
-            if (!hasAccessibility || !hasMicrophone) {
-              await revealMainWindowForPermissions();
-              setOnboardingStep("permissions");
-              return;
-            }
-          } catch (e) {
-            console.warn("Failed to check macOS permissions:", e);
-            // If we can't check, proceed to main app and let them fix it there
-          }
-        }
-
-        if (currentPlatform === "windows") {
-          try {
-            const microphoneStatus =
-              await commands.getWindowsMicrophonePermissionStatus();
-            if (
-              microphoneStatus.supported &&
-              microphoneStatus.overall_access === "denied"
-            ) {
-              await revealMainWindowForPermissions();
-              setOnboardingStep("permissions");
-              return;
-            }
-          } catch (e) {
-            console.warn("Failed to check Windows microphone permissions:", e);
-            // If we can't check, proceed to main app and let them fix it there
-          }
-        }
-
-        await finishReturningUser(retiredModelId);
-      } else {
-        // New user - start full onboarding
-        setOnboardingStep("flow");
-      }
-    } catch (error) {
-      console.error("Failed to check onboarding status:", error);
-      setOnboardingStep("flow");
-    }
-  };
-
-  // Debug: the real onboarding from Welcome, for testing it end to end.
-  const runOnboarding = () => {
-    clearOnboardingProgress();
-    setOnboardingStep("flow");
-  };
-
-  // Debug: the real model migration screen. It leads with the selected model
-  // if that's retired, otherwise with the first retired model on disk.
-  const runModelMigration = async () => {
-    const retired = await commands.getRetiredModels();
-    if (retired.length === 0) {
-      console.info("Model migration: no old-format models on disk");
-      return;
-    }
-    const selected = settings?.selected_model;
-    setMigrationModelId(
-      retired.find((m) => m.id === selected)?.id ?? retired[0].id,
-    );
-    setOnboardingStep("migration");
-  };
-
-  const handleModelSelected = async () => {
-    // Reached when the user picks a different model instead of updating.
-    for (const model of await commands.getRetiredModels()) {
-      await deleteRetiredModel(model.id);
-    }
-    setOnboardingStep("done");
-  };
-
-  // Still checking onboarding status
-  if (onboardingStep === null) {
-    return null;
-  }
-
-  // Select the content for the current step. NoticePanel is rendered once,
-  // beside this node, so errors surface on every step, including onboarding.
-  let content: ReactNode;
-  if (onboardingPreview) {
-    // Previews render in the same top-level slot as real onboarding, inert:
-    // no prompts, downloads or setting writes.
-    content = (
-      <>
-        <OnboardingFlow
-          preview
-          previewStep={onboardingPreview}
-          onComplete={() => setOnboardingPreview(null)}
-        />
-        <button
-          type="button"
-          onClick={() => setOnboardingPreview(null)}
-          className="fixed top-4 end-4 z-50 rounded-lg border border-line bg-background px-4 py-2 text-sm font-medium text-text shadow-lg hover:bg-wash cursor-pointer"
-        >
-          {t("settings.debug.onboardingPreview.exitButton")}
-        </button>
-      </>
-    );
-  } else if (onboardingStep === "flow") {
-    content = <OnboardingFlow onComplete={() => setOnboardingStep("done")} />;
-  } else if (onboardingStep === "permissions") {
-    content = (
-      <ReturningPermissions
-        onComplete={() => finishReturningUser(migrationModelId)}
-      />
-    );
-  } else if (onboardingStep === "migration" && migrationModelId) {
-    content = (
-      <ModelMigration
-        inUseModelId={migrationModelId}
-        onComplete={() => setOnboardingStep("done")}
-        onChooseAnother={() => setOnboardingStep("replaceModel")}
-      />
-    );
-  } else if (onboardingStep === "replaceModel") {
-    content = (
-      <ReplaceModel
-        onBack={() => setOnboardingStep("migration")}
-        onComplete={handleModelSelected}
-      />
-    );
-  } else {
-    content = (
-      <div
-        dir={direction}
-        className="h-screen flex flex-col select-none cursor-default"
-      >
-        <ErrorBoundary context="What's New">
-          <WhatsNewGate />
-        </ErrorBoundary>
-        {/* Main content area that takes remaining space */}
-        <div className="flex-1 flex overflow-hidden">
-          <Sidebar
-            activeSection={currentSection}
-            onSectionChange={setCurrentSection}
-          />
-          {/* Scrollable content area */}
-          <div className="relative flex-1 flex flex-col overflow-hidden">
-            <div
-              data-tauri-drag-region
-              className="hidden h-[28px] shrink-0 mac:block"
-            />
-            <div ref={settingsScrollRef} className="flex-1 overflow-y-auto">
-              {/* Models fills the window: its table scrolls, not the page. */}
-              <div
-                className={`flex flex-col items-center gap-4 px-[22px] pb-[22px] pt-[18px] mac:pt-0 ${currentSection === "models" ? "h-full" : ""}`}
-              >
-                <SecureInputWarning />
-                {renderSettingsContent(
-                  currentSection,
-                  setOnboardingPreview,
-                  runOnboarding,
-                  runModelMigration,
-                  setCurrentSection,
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-        <FileDropOverlay onDropped={showHistory} />
-      </div>
-    );
-  }
+  if (!known) return null;
 
   return (
     <>
-      {content}
+      {setup ? (
+        <div className="flex h-screen cursor-default select-none flex-col">
+          <div data-tauri-drag-region className="h-[28px] shrink-0" />
+          <div className="min-h-0 flex-1">
+            <SetupScreen
+              permissions={permissions}
+              onDone={() => void finish()}
+            />
+          </div>
+        </div>
+      ) : (
+        <MainWindow />
+      )}
       <NoticePanel />
     </>
   );

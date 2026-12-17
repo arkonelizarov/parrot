@@ -150,8 +150,8 @@ pub enum OverlayStyle {
 pub enum ModelUnloadTimeout {
     Never,
     Immediately,
-    Min2,
     #[default]
+    Min2,
     Min5,
     Min10,
     Min15,
@@ -578,7 +578,14 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 3;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 4;
+
+/// The languages Say hears, always both at once. There is no picker.
+const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
+
+fn dictation_languages() -> Vec<String> {
+    DICTATION_LANGUAGES.map(String::from).to_vec()
+}
 
 fn default_settings_schema_version() -> u32 {
     CURRENT_SETTINGS_SCHEMA_VERSION
@@ -1012,7 +1019,7 @@ pub fn get_default_settings() -> AppSettings {
         bindings,
         shortcut_activation: ShortcutActivation::default(),
         hold_threshold_ms: default_hold_threshold_ms(),
-        audio_feedback: false,
+        audio_feedback: true,
         audio_feedback_volume: default_audio_feedback_volume(),
         sound_theme: default_sound_theme(),
         start_hidden: default_start_hidden(),
@@ -1023,7 +1030,7 @@ pub fn get_default_settings() -> AppSettings {
         selected_model: "".to_string(),
         onboarding_completed: false,
         always_on_microphone: false,
-        spoken_languages: Vec::new(),
+        spoken_languages: dictation_languages(),
         selected_microphone: None,
         selected_channel: None,
         clamshell_microphone: None,
@@ -1251,15 +1258,6 @@ fn apply_settings_migrations(
         }
     }
 
-    // One-time spoken languages backfill for users onboarded before it was asked.
-    // The guess always includes English, so it never decides a transcription
-    // (`effective_language` only uses a lone language). Must run before the
-    // Chinese script migrations: it reads `zh-Hans`/`zh-Hant`, and they read it.
-    if settings.onboarding_completed && settings.spoken_languages.is_empty() {
-        settings.spoken_languages = guessed_spoken_languages(settings, settings_value);
-        updated = true;
-    }
-
     // One-time Chinese script migration: the script used to be chosen through
     // `zh-Hans`/`zh-Hant` language intents. Split those into the recognition
     // language and the script setting; every other upgrading user keeps the
@@ -1343,6 +1341,19 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    if stored_schema_version < 4 {
+        // The start chime is on by default now; until then it was off and few
+        // would have found it.
+        settings.audio_feedback = true;
+        // Pick the model again, now that a better default exists. The model
+        // manager takes the first offered one that is on disk.
+        settings.selected_model = String::new();
+        // Loading takes a tenth of a second, so don't hold the memory for long.
+        settings.model_unload_timeout = ModelUnloadTimeout::default();
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+
     // The generic GPU choice was removed in favor of Auto or an exact device.
     // Normalize settings created by builds that exposed that short-lived option.
     if settings.transcribe_accelerator == TranscribeAcceleratorSetting::Gpu
@@ -1370,33 +1381,25 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    // Say has two languages and no way to pick others, so a value from an
+    // older build must not linger where nobody can see it.
+    if settings.spoken_languages != DICTATION_LANGUAGES {
+        settings.spoken_languages = dictation_languages();
+        updated = true;
+    }
+    if settings.selected_language != "auto" {
+        settings.selected_language = "auto".to_string();
+        updated = true;
+    }
+    if !DICTATION_LANGUAGES.contains(&settings.app_language.as_str()) {
+        settings.app_language = default_app_language();
+        updated = true;
+    }
+
     updated
 }
 
 /// Likely spoken languages from existing settings and the OS; always includes English.
-fn guessed_spoken_languages(
-    settings: &AppSettings,
-    settings_value: &serde_json::Value,
-) -> Vec<String> {
-    // Read the stored value: a missing key may hold the locale default, not a choice.
-    let picked_script = settings_value
-        .get("chinese_script")
-        .and_then(|v| v.as_str())
-        .is_some_and(|script| script != "as_transcribed");
-    let intent = settings.selected_language.as_str();
-    // A script says Chinese, unless the language they picked already does.
-    let picked_chinese = crate::chinese_script::chinese_script_for_locale(intent).is_some();
-    let tags = [
-        (intent != "auto").then_some(intent),
-        (picked_script && !picked_chinese).then_some("zh"),
-        Some(settings.app_language.as_str()),
-    ]
-    .into_iter()
-    .flatten()
-    .chain(os_languages().iter().map(String::as_str));
-    crate::system_languages::suggested_languages(tags)
-}
-
 /// The OS's languages; empty under test so migrations are deterministic.
 fn os_languages() -> &'static [String] {
     if cfg!(test) {
@@ -1561,7 +1564,6 @@ mod tests {
             ShortcutActivation::HoldOrToggle
         );
         assert_eq!(settings.hold_threshold_ms, default_hold_threshold_ms());
-        assert!(!settings.audio_feedback);
         assert!(settings.filler_word_removal_enabled);
         // Bindings default to empty; the load path merges the real defaults in.
         assert!(settings.bindings.is_empty());
@@ -1875,10 +1877,10 @@ mod tests {
 
     #[test]
     fn chinese_script_migration_only_carries_over_legacy_intents() {
-        for (intent, language, script) in [
-            ("zh-Hans", "zh", ChineseScript::Simplified),
-            ("zh-Hant", "zh", ChineseScript::TraditionalTw),
-            ("auto", "auto", ChineseScript::AsTranscribed),
+        for (intent, script) in [
+            ("zh-Hans", ChineseScript::Simplified),
+            ("zh-Hant", ChineseScript::TraditionalTw),
+            ("auto", ChineseScript::AsTranscribed),
         ] {
             let mut settings = get_default_settings();
             settings.selected_language = intent.to_string();
@@ -1886,7 +1888,7 @@ mod tests {
             let raw = serde_json::json!({ "selected_language": intent });
 
             assert!(apply_settings_migrations(&mut settings, &raw));
-            assert_eq!(settings.selected_language, language);
+            assert_eq!(settings.selected_language, "auto");
             assert_eq!(settings.chinese_script, script);
         }
     }
@@ -1908,63 +1910,29 @@ mod tests {
     }
 
     #[test]
-    fn spoken_languages_backfill_guesses_with_english_included() {
-        for (stored, spoken) in [
-            (
-                serde_json::json!({ "selected_language": "de" }),
-                vec!["de", "en"],
-            ),
-            (serde_json::json!({ "selected_language": "en" }), vec!["en"]),
-            (
-                serde_json::json!({ "selected_language": "zh-Hant" }),
-                vec!["zh", "en"],
-            ),
-            (
-                serde_json::json!({ "chinese_script": "traditional" }),
-                vec!["zh", "en"],
-            ),
-            (
-                serde_json::json!({ "chinese_script": "as_transcribed" }),
-                vec!["en"],
-            ),
-            // A picked language leads, the app's follows.
-            (
-                serde_json::json!({ "selected_language": "fr", "app_language": "de" }),
-                vec!["fr", "de", "en"],
-            ),
-        ] {
-            assert_eq!(
-                backfilled(stored.clone()).spoken_languages,
-                spoken,
-                "{stored}"
-            );
-        }
-    }
-
-    #[test]
-    fn spoken_languages_backfill_keeps_cantonese_on_hong_kong_forms() {
+    fn older_settings_move_to_russian_and_english_with_the_chime_on() {
         let settings = backfilled(serde_json::json!({
-            "selected_language": "yue",
-            "chinese_script": "traditional"
+            "settings_schema_version": 3,
+            "audio_feedback": false,
+            "selected_language": "de",
+            "spoken_languages": ["de", "ja"],
+            "app_language": "fr"
         }));
-
-        assert_eq!(settings.spoken_languages, vec!["yue", "en"]);
-        assert_eq!(settings.chinese_script, ChineseScript::TraditionalHk);
+        assert!(settings.audio_feedback);
+        assert_eq!(settings.spoken_languages, ["ru", "en"]);
+        assert_eq!(settings.selected_language, "auto");
+        assert_eq!(settings.app_language, "en");
     }
 
     #[test]
-    fn spoken_languages_backfill_leaves_chosen_and_unasked_alone() {
-        let chosen = backfilled(serde_json::json!({
-            "selected_language": "de",
-            "spoken_languages": ["ja"]
+    fn a_chime_turned_off_later_stays_off() {
+        let settings = backfilled(serde_json::json!({
+            "settings_schema_version": CURRENT_SETTINGS_SCHEMA_VERSION,
+            "audio_feedback": false,
+            "app_language": "ru"
         }));
-        assert_eq!(chosen.spoken_languages, vec!["ja"]);
-
-        let unasked = backfilled(serde_json::json!({
-            "onboarding_completed": false,
-            "selected_language": "de"
-        }));
-        assert!(unasked.spoken_languages.is_empty());
+        assert!(!settings.audio_feedback);
+        assert_eq!(settings.app_language, "ru");
     }
 
     #[test]

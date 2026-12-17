@@ -12,6 +12,8 @@ export type DownloadState =
       total: number;
       /** null until the speed is known. */
       bytesPerSec: number | null;
+      /** No data is arriving; the backend keeps retrying. */
+      stalled: boolean;
     }
   | { state: "checking" }
   | { state: "ready" }
@@ -24,6 +26,7 @@ interface DownloadSources {
   downloadingModels: Record<string, true>;
   verifyingModels: Record<string, true>;
   downloadProgress: Record<string, DownloadProgress>;
+  stalledDownloads: Record<string, true>;
 }
 
 /** Where a model's download is, by the app's model id. Never "failed": the store doesn't track that. */
@@ -45,6 +48,7 @@ export const downloadStateOf = (
       downloaded: p?.downloaded ?? 0,
       total: p?.total ?? 0,
       bytesPerSec: rate && rate > 0 ? rate : null,
+      stalled: id in s.stalledDownloads,
     };
   }
   return s.models.find((m) => m.id === id)?.is_downloaded

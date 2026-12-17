@@ -75,22 +75,19 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 
 ### Frontend Structure (src/)
 
-- `App.tsx` - Main component with onboarding flow
-- `components/` - React UI components:
-  - `settings/` - Settings UI
-  - `model-selector/` - Model management interface
-  - `onboarding/` - First-run experience
-  - `overlay/` - Recording overlay UI
-  - `update-checker/` - App update notifications
-  - `shared/`, `ui/`, `icons/`, `footer/` - Shared components
-- `hooks/useSettings.ts` - Settings state management hook
-- `stores/settingsStore.ts` - Zustand store for settings
-- `bindings.ts` - Auto-generated Tauri type bindings (via tauri-specta)
-- `overlay/` - Recording overlay window entry point
-- `lib/notices.ts` - Maps each notice code to its text
-- `stores/noticeStore.ts` - The one place notices are handled: what's active and what's on screen
+Say has one small window. Think twice before adding a setting to it.
+
+- `App.tsx` - Setup or the main window (Dictation and History)
+- `components/dictation/` - The shortcut, the settings and the model download
+- `components/history/` - What was dictated
+- `components/setup/` - First run, or a missing permission: permissions and the model on one screen
 - `components/notices/NoticePanel.tsx` - The one place notices are drawn, as a toast or the full list
-- `lib/types.ts` - Shared TypeScript type definitions
+- `lib/models/offered.ts` - The models Say offers; keep in step with `OFFERED_MODELS` in `managers/model.rs`
+- `lib/notices.ts` - Maps each notice code to its text
+- `stores/` - Zustand stores: settings, models, notices
+- `hooks/useSettings.ts` - Settings state management hook
+- `overlay/` - Recording overlay window entry point
+- `bindings.ts` - Auto-generated Tauri type bindings (via tauri-specta)
 
 ### Key Architecture Patterns
 
@@ -166,21 +163,19 @@ All user-facing strings must use i18next translations. ESLint enforces this (no 
 **Adding new text:**
 
 1. Add key to `src/i18n/locales/en/translation.json`
-2. Use in component: `const { t } = useTranslation(); t('key.path')`
+2. Add it to `ru/translation.json` too. Say has only these two languages
+3. Use in component: `const { t } = useTranslation(); t('key.path')`
 
 **File structure:**
 
 ```
 src/i18n/
 ├── index.ts           # i18n setup
-├── languages.ts       # Language metadata
+├── languages.ts       # Language names
 └── locales/
     ├── en/translation.json  # English (source)
-    ├── de/, es/, fr/, ja/, ru/, zh/, ...
-    └── ...
+    └── ru/translation.json
 ```
-
-For translation contribution guidelines, see [CONTRIBUTING_TRANSLATIONS.md](CONTRIBUTING_TRANSLATIONS.md).
 
 ## Code Style
 
@@ -233,10 +228,6 @@ Closing the main window never quits while Handy has somewhere to live; where tha
 - With Start Hidden greyed out, the settings page shows it off but keeps the saved value for when the tray returns.
 - History: #903 forced the window open with the tray off and dropped quit-on-close (#667); this caused #2355, #1005 and #1932.
 
-## Debug Mode
-
-Access debug features: `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows/Linux)
-
 ## Platform Notes
 
 - **macOS**: Metal acceleration, accessibility permissions required for keyboard shortcuts
@@ -255,7 +246,6 @@ See the [Troubleshooting](docs/handy-readme.md#troubleshooting) section in docs/
 - **Opening a PR:** Read [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md). Every section listed there is mandatory. If a section requires a human-written paragraph (e.g. "Human Written Description"), leave a clear TODO placeholder and ask the human contributor to fill it in — do not invent their voice.
 - **Opening an issue:** Read [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Blank issues are disabled; pick the right template (`bug_report.md` for bugs). Feature requests do not belong in issues — they go to [Discussions](https://github.com/cjpais/Handy/discussions) (see `.github/ISSUE_TEMPLATE/config.yml`).
 - **Proposing a feature:** Handy is under a feature freeze. New features require community support gathered in [Discussions](https://github.com/cjpais/Handy/discussions) before any PR is opened — see the PR template's "Community Feedback" section.
-- **Translations:** Follow [CONTRIBUTING_TRANSLATIONS.md](CONTRIBUTING_TRANSLATIONS.md).
 - **Full contributor workflow:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Commits:** Use conventional commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`). Focus the message on _why_, not _what_.

@@ -467,21 +467,6 @@ pub fn file_in_catalog(
     })
 }
 
-/// Editorial recommended rank keyed by descriptor id (the same id the model
-/// registry uses). Built once from the catalog.
-static RANK_BY_ID: Lazy<HashMap<String, u32>> = Lazy::new(|| {
-    CATALOG
-        .iter()
-        .filter_map(|d| d.recommended_rank.map(|r| (d.id.clone(), r)))
-        .collect()
-});
-
-/// Recommended rank for a model id (lower = higher priority). Returns
-/// `u32::MAX` for unranked/unknown ids so they sort last in an ascending sort.
-pub fn rank_of(model_id: &str) -> u32 {
-    RANK_BY_ID.get(model_id).copied().unwrap_or(u32::MAX)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

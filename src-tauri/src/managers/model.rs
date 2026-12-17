@@ -156,6 +156,7 @@ pub struct ModelDescriptor {
     pub accuracy_score: f32,
     /// Editorial sort priority across the whole catalog (lower = higher). Drives
     /// list ordering; independent of `recommended`.
+    #[allow(dead_code)] // Say lists its models in OFFERED_MODELS' order.
     pub recommended_rank: Option<u32>,
     /// Whether this is part of the small curated set shown to new users in
     /// onboarding (and badged "Recommended"). A model can be ranked for ordering
@@ -209,6 +210,8 @@ impl ModelDescriptor {
         };
         let languages =
             canonicalize_supported_languages(self.caps.languages.clone().unwrap_or_default());
+        let supports_language_detection =
+            detects_language(&id, self.caps.supports_language_detect.unwrap_or(false));
         ModelInfo {
             id,
             name,
@@ -229,9 +232,26 @@ impl ModelDescriptor {
             // custom files (those bypass the descriptor and set this directly).
             is_custom: false,
             supports_streaming: self.caps.supports_streaming.unwrap_or(false),
-            supports_language_detection: self.caps.supports_language_detect.unwrap_or(false),
+            supports_language_detection,
         }
     }
+}
+
+/// The only models Say offers, in order of preference; the first is the
+/// default. Each hears Russian and English within one phrase. GigaAM is the
+/// smaller and faster one; Parakeet keeps more whole English sentences in
+/// Latin script. Whisper is left out: it settles on one language per stretch
+/// of audio.
+pub const OFFERED_MODELS: [&str; 2] = [
+    "handy-computer/gigaam-v4-e2e-rnnt-gguf/gigaam-v4-e2e-rnnt-Q8_0.gguf",
+    "handy-computer/parakeet-ultra-gguf/parakeet-ultra-Q8_0.gguf",
+];
+
+/// Whether the model needs no language from us. The catalog says GigaAM can't
+/// detect, because it doesn't report which language it heard. It takes no
+/// language either, so the separate detector would be a useless download.
+fn detects_language(model_id: &str, advertised: bool) -> bool {
+    advertised || OFFERED_MODELS.contains(&model_id)
 }
 
 /// Resolve the user's persisted language *intent* (`"auto"` or a language code)
@@ -1096,20 +1116,13 @@ impl ModelManager {
     pub fn get_available_models(&self) -> Vec<ModelInfo> {
         let mut list: Vec<ModelInfo> = {
             let models = self.available_models.lock().unwrap();
-            models.values().cloned().collect()
+            models
+                .values()
+                .filter(|m| OFFERED_MODELS.contains(&m.id.as_str()))
+                .cloned()
+                .collect()
         };
-        // Stable, reasonable order: catalog editorial rank first (lower = higher
-        // priority), then any other recommended model, then by accuracy, speed,
-        // and name. `ModelInfo` doesn't carry rank, so resolve it by id from the
-        // catalog here.
-        list.sort_by(|a, b| {
-            crate::catalog::rank_of(&a.id)
-                .cmp(&crate::catalog::rank_of(&b.id))
-                .then((!a.is_recommended).cmp(&(!b.is_recommended)))
-                .then(b.accuracy_score.total_cmp(&a.accuracy_score))
-                .then(b.speed_score.total_cmp(&a.speed_score))
-                .then_with(|| a.name.cmp(&b.name))
-        });
+        list.sort_by_key(|m| OFFERED_MODELS.iter().position(|id| *id == m.id));
         list
     }
 
@@ -1228,7 +1241,8 @@ impl ModelManager {
         if let Some(model) = models.get_mut(model_id) {
             model.supports_streaming = supports_streaming;
             model.supports_translation = supports_translation;
-            model.supports_language_detection = supports_language_detection;
+            model.supports_language_detection =
+                detects_language(model_id, supports_language_detection);
             // An empty set means the model is language-agnostic — but it is also
             // what a failed capability read leaves behind, so keep the probed /
             // catalog list rather than blanking a known one to nothing.
@@ -1454,7 +1468,8 @@ impl ModelManager {
         if !settings.selected_model.is_empty() {
             let is_available = {
                 let models = self.available_models.lock().unwrap();
-                Self::selected_model_is_available(&models, &settings.selected_model)
+                OFFERED_MODELS.contains(&settings.selected_model.as_str())
+                    && Self::selected_model_is_available(&models, &settings.selected_model)
             };
 
             // A retired model on disk stays selected so the frontend can
@@ -3383,5 +3398,23 @@ mod tests {
             !models.contains_key("someone/llama-7b/llama-q8.gguf"),
             "non-ASR gguf must be ignored"
         );
+    }
+
+    #[test]
+    fn offered_models_hear_both_languages_and_detect_them() {
+        for id in OFFERED_MODELS {
+            let model = crate::catalog::CATALOG
+                .iter()
+                .find(|d| d.id == id)
+                .unwrap_or_else(|| panic!("{id} is not in the catalog"))
+                .to_model_info(&DiskStatus::default());
+            assert!(model.supports_language_detection, "{id}");
+            for language in ["ru", "en"] {
+                assert!(
+                    model.supported_languages.iter().any(|l| l == language),
+                    "{id} lacks {language}"
+                );
+            }
+        }
     }
 }

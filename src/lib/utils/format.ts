@@ -22,3 +22,13 @@ export const formatModelSize = (sizeMb: number | null | undefined): string => {
 
   return `${formatter.format(sizeMb)} MB`;
 };
+
+/** Bytes in the reader's language, as macOS counts them: "255 MB", "2,2 ГБ". */
+export const formatSize = (bytes: number, language: string): string => {
+  const gb = bytes >= 1e9;
+  return new Intl.NumberFormat(language, {
+    style: "unit",
+    unit: gb ? "gigabyte" : "megabyte",
+    maximumFractionDigits: gb ? 1 : 0,
+  }).format(bytes / (gb ? 1e9 : 1e6));
+};
