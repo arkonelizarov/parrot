@@ -6,7 +6,7 @@
     "microphone": "Microphone",
     "microphoneDefault": "System default",
     "copy": "Keep the last text on the clipboard",
-    "sound": "Sound when recording starts",
+    "sound": "Sounds when recording starts and ends",
     "autostart": "Open at login",
     "shortcut": {
       "how": "Hold the keys while you speak, or press once to start and once to stop.",
