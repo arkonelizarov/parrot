@@ -2,7 +2,7 @@
   "app": {
     "views": "View",
     "dictation": "Dictation",
-    "private": "Audio stays on this computer. Based on Handy.",
+    "private": "Audio stays on this computer.",
     "microphone": "Microphone",
     "microphoneDefault": "System default",
     "copy": "Keep the last text on the clipboard",

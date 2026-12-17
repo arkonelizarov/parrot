@@ -35,6 +35,16 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 You can change every shortcut, and the prompt behind each AI one. Say needs a Mac with Apple silicon.
 
+## Update
+
+Run this in Terminal. It installs the latest version and keeps your settings, history and permissions.
+
+```bash
+gh api -H "Accept: application/vnd.github.raw" repos/arkonelizarov/say/contents/scripts/update.sh | bash
+```
+
+It needs the [GitHub command line](https://cli.github.com), signed in once with `gh auth login`.
+
 ---
 
 <sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Say is not affiliated with or endorsed by Handy.</sub>

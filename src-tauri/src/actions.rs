@@ -708,6 +708,15 @@ impl ShortcutAction for TranscribeAction {
                     samples.len()
                 );
 
+                // After the microphone stopped, so the sound isn't recorded, and
+                // on its own thread, so transcribing doesn't wait for it.
+                if !rm.was_cancelled_since(cancel_generation) {
+                    let ah_for_sound = ah.clone();
+                    std::thread::spawn(move || {
+                        play_feedback_sound_blocking(&ah_for_sound, SoundType::Stop);
+                    });
+                }
+
                 if rm.was_cancelled_since(cancel_generation) {
                     debug!("Transcription operation cancelled after recording stop");
                     tm.cancel_stream();
