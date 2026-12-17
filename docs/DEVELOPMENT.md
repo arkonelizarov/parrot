@@ -39,7 +39,7 @@ Raise `version` in `src-tauri/tauri.conf.json`, commit, push, then:
 scripts/release.sh notes.md
 ```
 
-It builds and signs Say on your Mac and publishes it on GitHub. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
+It builds Say on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
 
 ## Icons
 

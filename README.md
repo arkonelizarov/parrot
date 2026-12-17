@@ -28,7 +28,7 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 ## Get started
 
-1. [Download Say](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip), move it to Applications and open it. If macOS blocks it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
+1. [Download Say](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip), move it to Applications and open it.
 2. Allow the microphone and Accessibility, and let Say download its speech model, about 250 MB.
 3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
 4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.

@@ -1,0 +1,64 @@
+#!/bin/bash
+# Signs a built Say.app with Developer ID, has Apple notarize it, and puts the
+# result in its place. Uses the developer account signed in to Xcode, so there
+# are no keys or passwords to keep. Usage: scripts/notarize.sh <Say.app>
+set -euo pipefail
+
+APP=${1:?Usage: scripts/notarize.sh <Say.app>}
+INFO=$APP/Contents/Info.plist
+TEAM=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+[ -n "$TEAM" ] && [ "$TEAM" != "not set" ] || { echo "Sign the app with a developer certificate first"; exit 1; }
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+ARCHIVE=$WORK/Say.xcarchive
+mkdir -p "$ARCHIVE/Products/Applications"
+ditto "$APP" "$ARCHIVE/Products/Applications/Say.app"
+
+# Xcode only takes an app inside an archive, which is a folder like this one.
+python3 - "$ARCHIVE/Info.plist" "$WORK/options.plist" "$INFO" "$TEAM" <<'PY'
+import datetime, plistlib, sys
+archive, options, info, team = sys.argv[1:]
+app = plistlib.load(open(info, "rb"))
+plistlib.dump({
+    "ArchiveVersion": 2,
+    "CreationDate": datetime.datetime.now(),
+    "Name": "Say",
+    "SchemeName": "Say",
+    "ApplicationProperties": {
+        "ApplicationPath": "Applications/Say.app",
+        "Architectures": ["arm64"],
+        "CFBundleIdentifier": app["CFBundleIdentifier"],
+        "CFBundleShortVersionString": app["CFBundleShortVersionString"],
+        "CFBundleVersion": app["CFBundleVersion"],
+        "SigningIdentity": "Apple Development",
+        "Team": team,
+    },
+}, open(archive, "wb"))
+plistlib.dump({
+    "method": "developer-id",
+    "destination": "upload",
+    "signingStyle": "automatic",
+    "teamID": team,
+}, open(options, "wb"))
+PY
+
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$WORK/options.plist" \
+  -exportPath "$WORK/upload" -allowProvisioningUpdates
+
+echo "Uploaded. Waiting for Apple's check…"
+for _ in $(seq 60); do
+  if xcodebuild -exportNotarizedApp -archivePath "$ARCHIVE" -exportPath "$WORK/app" >"$WORK/log" 2>&1; then
+    rm -rf "$APP"
+    ditto "$WORK/app/Say.app" "$APP"
+    codesign --verify --deep --strict "$APP"
+    spctl --assess --type execute "$APP"
+    xcrun stapler validate -q "$APP"
+    echo "Notarized: $APP"
+    exit 0
+  fi
+  sleep 20
+done
+cat "$WORK/log"
+echo "Apple has not approved the app. See Xcode → Window → Organizer." >&2
+exit 1
