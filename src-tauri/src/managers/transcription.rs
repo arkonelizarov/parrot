@@ -260,6 +260,9 @@ pub struct TranscriptionManager {
     watcher_handle: Arc<Mutex<Option<thread::JoinHandle<()>>>>,
     is_loading: Arc<Mutex<bool>>,
     loading_condvar: Arc<Condvar>,
+    /// Why the last model load failed, so that a transcription left without a
+    /// model can say so. `None` once a load succeeds.
+    load_error: Arc<Mutex<Option<String>>>,
     reload_model_on_next_use: Arc<AtomicBool>,
     /// Routes real-time audio frames to the active streaming worker; see
     /// [`StreamRouter`]. Shared with the audio recorder so per-frame feeds skip
@@ -298,6 +301,7 @@ impl TranscriptionManager {
             watcher_handle: Arc::new(Mutex::new(None)),
             is_loading: Arc::new(Mutex::new(false)),
             loading_condvar: Arc::new(Condvar::new()),
+            load_error: Arc::new(Mutex::new(None)),
             reload_model_on_next_use: Arc::new(AtomicBool::new(false)),
             router: Arc::new(StreamRouter::new()),
             stream_active: Arc::new(AtomicBool::new(false)),
@@ -523,7 +527,9 @@ impl TranscriptionManager {
     }
 
     pub fn load_model(&self, model_id: &str) -> Result<()> {
-        self.load_model_with_device(model_id, None)
+        let result = self.load_model_with_device(model_id, None);
+        *self.load_error.lock().unwrap() = result.as_ref().err().map(|e| e.to_string());
+        result
     }
 
     /// Like [`load_model`](Self::load_model), but lets a caller hard-select the
@@ -1114,7 +1120,10 @@ impl TranscriptionManager {
             }
         }
         let Some(info) = self.engine.loaded() else {
-            return Err(anyhow::anyhow!("Model is not loaded for transcription."));
+            let reason = self.load_error.lock().unwrap().clone();
+            return Err(anyhow::anyhow!(reason.unwrap_or_else(|| {
+                "Model is not loaded for transcription.".to_string()
+            })));
         };
 
         let settings = get_settings(&self.app_handle);

@@ -33,3 +33,7 @@ rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 gh release create "$TAG" "$ZIP" --repo "$REPO" --target "$(git rev-parse HEAD)" \
   --title "Say $VERSION" --notes-file "$NOTES"
+
+# The copy to use is the one in Applications. A build replaces this one's files,
+# which breaks it if it is running.
+rm -rf "$APP"
