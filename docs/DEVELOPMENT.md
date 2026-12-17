@@ -1,6 +1,6 @@
 # Developing Say
 
-Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, used under the MIT license. It is not affiliated with or endorsed by Handy. Handy's own README is kept in [handy-readme.md](handy-readme.md).
+Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, used under the MIT license. It is not affiliated with or endorsed by Handy.
 
 ## What differs from Handy
 
