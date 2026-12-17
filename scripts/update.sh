@@ -17,12 +17,10 @@ running() {
 
 # A function, so bash has read the whole script before any of it runs.
 main() {
-  command -v gh >/dev/null || { echo "Install the GitHub command line first: brew install gh"; exit 1; }
-  gh auth status >/dev/null 2>&1 || { echo "Sign in to GitHub first: gh auth login"; exit 1; }
-
   local latest current
-  latest=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
-  latest=${latest#v}
+  # The latest release redirects to its tag.
+  latest=$(curl -fsSLo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")
+  latest=${latest##*/v}
   current=$(version "$APP")
   if [ "$current" = "$latest" ]; then
     echo "Say $current is the latest version"
@@ -32,7 +30,7 @@ main() {
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
   echo "Downloading Say $latest"
-  gh release download "v$latest" --repo "$REPO" --pattern Say.zip --dir "$TMP"
+  curl -fL --progress-bar -o "$TMP/Say.zip" "https://github.com/$REPO/releases/download/v$latest/Say.zip"
   ditto -x -k "$TMP/Say.zip" "$TMP"
   # Only a build signed by Say's developer, or macOS would ask for the permissions again.
   codesign --verify --deep --strict \

@@ -150,13 +150,15 @@ pub enum OverlayStyle {
 pub enum ModelUnloadTimeout {
     Never,
     Immediately,
-    #[default]
     Min2,
     Min5,
     Min10,
     Min15,
     Hour1,
-    Sec15, // Debug mode only
+    /// Loading takes a quarter of a second, while the user already speaks, so
+    /// there is no reason to hold the memory for longer.
+    #[default]
+    Sec15,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
@@ -584,7 +586,7 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 5;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 6;
 
 /// The languages Say hears, always both at once. There is no picker.
 const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
@@ -1369,8 +1371,6 @@ fn apply_settings_migrations(
         // Pick the model again, now that a better default exists. The model
         // manager takes the first offered one that is on disk.
         settings.selected_model = String::new();
-        // Loading takes a tenth of a second, so don't hold the memory for long.
-        settings.model_unload_timeout = ModelUnloadTimeout::default();
         settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
         updated = true;
     }
@@ -1378,6 +1378,13 @@ fn apply_settings_migrations(
     if stored_schema_version < 5 {
         // The last text stays on the clipboard by default now.
         settings.clipboard_handling = ClipboardHandling::default();
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+
+    if stored_schema_version < 6 {
+        // The model leaves memory sooner.
+        settings.model_unload_timeout = ModelUnloadTimeout::default();
         settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
         updated = true;
     }
@@ -1494,24 +1501,15 @@ fn self_update_possible() -> bool {
     true
 }
 
-/// Whether `plugins.updater` in tauri.conf.json points at a feed of Say releases.
-const HAS_UPDATE_FEED: bool = false;
-
 /// Update checks are forced off (without touching the persisted setting) when
 /// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
 /// can't work against an immutable /nix/store install — or when this build
 /// cannot install its own update (see `linux_self_update_possible`).
-///
-/// Say has no update feed yet (`HAS_UPDATE_FEED`), and Handy's feed would
-/// replace Say with Handy, so checks are always off for now.
 pub fn update_checks_forced_disabled() -> bool {
     use std::sync::OnceLock;
     static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED.get_or_init(|| {
-        !HAS_UPDATE_FEED
-            || utils::env_flag_enabled("HANDY_DISABLE_UPDATER")
-            || !self_update_possible()
-    })
+    *IS_UPDATER_DISABLED
+        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`

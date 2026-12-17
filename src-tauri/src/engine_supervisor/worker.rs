@@ -33,6 +33,13 @@ pub fn run() -> i32 {
     // The worker owns the per-run engine scratch, so it needs the same glibc
     // tuning as the app (#1792). Before anything allocates.
     crate::memory::init_allocator();
+    // The user is waiting for the text, also while other programs keep the
+    // processor busy. Threads made from here on inherit it.
+    #[cfg(target_os = "macos")]
+    // SAFETY: only sets an attribute of the calling thread.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+    }
     #[cfg(unix)]
     ignore_app_signals();
     #[cfg(target_os = "linux")]

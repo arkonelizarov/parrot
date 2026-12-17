@@ -20,6 +20,11 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   exit 1
 fi
 
+# Signs what the app's own updates install; `pubkey` in tauri.conf.json is its other
+# half. Without it, no installed copy accepts an update again.
+security find-generic-password -s co.superdone.say.updater-key >/dev/null 2>&1 ||
+  { echo "No updater key in the Keychain"; exit 1; }
+
 # Only to get the build to Xcode, which signs it again with Developer ID.
 export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk '/1\)/{print $2}')}
 [ -n "$APPLE_SIGNING_IDENTITY" ] || { echo "No signing certificate"; exit 1; }
@@ -32,7 +37,12 @@ scripts/notarize.sh "$APP"
 ZIP=src-tauri/target/release/bundle/Say.zip
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
-gh release create "$TAG" "$ZIP" --repo "$REPO" --target "$(git rev-parse HEAD)" \
+
+# What the app's own updates read and install.
+OUT=$(dirname "$ZIP")
+scripts/update-feed.sh "$APP" "$VERSION" "$NOTES" "https://github.com/$REPO/releases/download/$TAG" "$OUT"
+
+gh release create "$TAG" "$ZIP" "$OUT/Say.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
   --title "Say $VERSION" --notes-file "$NOTES"
 
 # The copy to use is the one in Applications. A build replaces this one's files,

@@ -57,6 +57,8 @@ struct MenuInputs {
     secure_input: bool,
     /// The notice to show as a menu line.
     notice: Option<NoticeCode>,
+    /// The version to offer as an update.
+    update: Option<String>,
     locale: String,
 }
 
@@ -144,8 +146,12 @@ pub fn get_current_theme(app: &AppHandle) -> AppTheme {
             return theme;
         }
 
-        // On other platforms, map system theme to our app theme
-        if let Some(main_window) = app.get_webview_window("main") {
+        // On other platforms, map system theme to our app theme. The main window
+        // is there only while it's open, the overlay always.
+        let window = app
+            .get_webview_window("main")
+            .or_else(|| app.get_webview_window("recording_overlay"));
+        if let Some(main_window) = window {
             match main_window.theme().unwrap_or(Theme::Dark) {
                 Theme::Light => AppTheme::Light,
                 Theme::Dark => AppTheme::Dark,
@@ -322,6 +328,7 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             busy: icon_state.is_busy(),
             secure_input,
             notice: notice.map(|notice| notice.code),
+            update: crate::updates::offered(app),
             locale: settings.app_language,
         },
     }
@@ -477,6 +484,15 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
         })
         .transpose()?;
 
+    let update_line = inputs
+        .update
+        .as_ref()
+        .map(|version| {
+            let label = strings.update.replace("{{version}}", version);
+            MenuItem::with_id(app, "update", label, true, None::<&str>)
+        })
+        .transpose()?;
+
     // Platform-specific accelerators
     #[cfg(target_os = "macos")]
     let (settings_accelerator, quit_accelerator) = (Some("Cmd+,"), Some("Cmd+Q"));
@@ -535,6 +551,10 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     }
     if let Some(notice_item) = notice_line {
         menu.insert(&notice_item, position)?;
+        position += 1;
+    }
+    if let Some(update_item) = update_line {
+        menu.insert(&update_item, position)?;
         position += 1;
     }
     if position > 2 {
@@ -657,6 +677,7 @@ mod tests {
             busy,
             secure_input: false,
             notice: None,
+            update: None,
             locale: "en".to_string(),
         }
     }

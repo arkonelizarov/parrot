@@ -4,6 +4,7 @@ import "./App.css";
 import { commands } from "@/bindings";
 import { DictationView } from "@/components/dictation/DictationView";
 import NoticeChip from "@/components/footer/NoticeChip";
+import { UpdateButton } from "@/components/footer/UpdateButton";
 import { HistoryView } from "@/components/history/HistoryView";
 import { NoticePanel } from "@/components/notices/NoticePanel";
 import SecureInputWarning from "@/components/SecureInputWarning";
@@ -56,7 +57,10 @@ const MainWindow: React.FC = () => {
       </main>
       <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-3">
         <span>{t("app.private")}</span>
-        <NoticeChip />
+        <div className="flex items-center gap-3">
+          <NoticeChip />
+          <UpdateButton />
+        </div>
       </footer>
     </div>
   );

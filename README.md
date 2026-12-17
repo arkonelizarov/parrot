@@ -37,13 +37,13 @@ You can change every shortcut, and the prompt behind each AI one. Say needs a Ma
 
 ## Update
 
-Run this in Terminal. It installs the latest version and keeps your settings, history and permissions.
+When a new version is out, Say offers it at the bottom of its window and in the menu bar. One click installs it and keeps your settings, history and permissions.
+
+If you have 0.1.5 or older, download Say once more, or run this in Terminal:
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/arkonelizarov/say/contents/scripts/update.sh | bash
+curl -fsSL https://raw.githubusercontent.com/arkonelizarov/say/main/scripts/update.sh | bash
 ```
-
-It needs the [GitHub command line](https://cli.github.com), signed in once with `gh auth login`.
 
 ---
 

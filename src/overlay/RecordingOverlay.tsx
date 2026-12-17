@@ -14,6 +14,7 @@ import { NoticeBadgeIcon } from "@/components/icons/NoticeBadgeIcon";
 import i18n from "@/i18n";
 import { noticeDisplay } from "@/lib/notices";
 import type { ModelStateEvent } from "@/lib/types/events";
+import { LiveText } from "./LiveText";
 
 type OverlayState =
   | "recording"
@@ -42,6 +43,19 @@ const OVERLAY_FADE_MS = 300;
 // 13px padding on each side, the 16px badge and its 7px gap.
 const NOTICE_PILL_CHROME = 49;
 
+/**
+ * Sets the bars straight on the page: levels arrive 30 times a second, too often
+ * to render the overlay for each one, or to lay it out again for new heights.
+ */
+const drawLevels = (wave: HTMLDivElement | null, levels: number[]) => {
+  if (!wave) return;
+  Array.from(wave.children).forEach((bar, i) => {
+    const height = Math.min(18, 4 + Math.pow(levels[i] ?? 0, 0.7) * 14);
+    (bar as HTMLElement).style.transform =
+      `scaleY(${(height / 18).toFixed(2)})`;
+  });
+};
+
 const RecordingOverlay: React.FC = () => {
   const { t } = useTranslation();
   const [isVisible, setIsVisible] = useState(false);
@@ -61,7 +75,6 @@ const RecordingOverlay: React.FC = () => {
   // Latched per Live session: once the loading notice has opened the panel, keep
   // it open after the load so it doesn't collapse and reopen when text arrives.
   const [loadNoticeShown, setLoadNoticeShown] = useState(false);
-  const [levels, setLevels] = useState<number[]>(Array(WAVE_BARS).fill(0));
   const [streamText, setStreamText] = useState<StreamTextEvent>({
     committed: "",
     tentative: "",
@@ -84,11 +97,13 @@ const RecordingOverlay: React.FC = () => {
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   const smoothedLevelsRef = useRef<number[]>(Array(16).fill(0));
+  const waveRef = useRef<HTMLDivElement>(null);
   // Live-text scroll-back: the text region "sticks" to the newest line while the
   // user is at the bottom; if they scroll up to read history, auto-follow pauses
   // until they scroll back down.
   const capRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
+  const wheelUp = useRef(false);
 
   useEffect(() => {
     const setupEventListeners = async () => {
@@ -107,7 +122,7 @@ const RecordingOverlay: React.FC = () => {
         if (overlayState === "recording" || overlayState === "streaming") {
           setCaptureReady(false);
           smoothedLevelsRef.current = Array(16).fill(0);
-          setLevels(Array(WAVE_BARS).fill(0));
+          drawLevels(waveRef.current, []);
           setStreamText({ committed: "", tentative: "" });
         }
 
@@ -160,7 +175,7 @@ const RecordingOverlay: React.FC = () => {
           return prev * 0.7 + target * 0.3;
         });
         smoothedLevelsRef.current = smoothed;
-        setLevels(smoothed.slice(0, WAVE_BARS));
+        drawLevels(waveRef.current, smoothed);
       });
 
       const unlistenStream = await events.streamTextEvent.listen((event) => {
@@ -231,7 +246,13 @@ const RecordingOverlay: React.FC = () => {
     if (!el) return;
     // Fade the top edge only once text actually overflows the cap.
     setOverflowing(el.scrollHeight > el.clientHeight + 1);
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+    if (!pinnedRef.current) return;
+    // Lines glide up instead of jumping.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: still ? "auto" : "smooth",
+    });
   }, [streamText]);
 
   // `session` re-runs this when a new Live session starts mid-load (e.g. a
@@ -243,6 +264,7 @@ const RecordingOverlay: React.FC = () => {
   // Each fresh streaming session starts pinned to the bottom, fade cleared.
   useEffect(() => {
     pinnedRef.current = true;
+    wheelUp.current = false;
     setOverflowing(false);
   }, [session]);
 
@@ -262,11 +284,22 @@ const RecordingOverlay: React.FC = () => {
 
   if (!isVisible && !shownNotice) return null;
 
-  // Re-pin when the user is within ~a line of the bottom; unpin otherwise.
+  // Only the user's own scrolling up unpins: following the text scrolls too, and
+  // is away from the bottom while it glides.
+  const handleStreamWheel = (event: React.WheelEvent) => {
+    if (event.deltaY === 0) return;
+    wheelUp.current = event.deltaY < 0;
+    if (wheelUp.current && overflowing) pinnedRef.current = false;
+  };
+  // Re-pin when the user is back within ~a line of the bottom.
   const handleStreamScroll = () => {
     const el = capRef.current;
     if (!el) return;
-    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+    if (
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 16 &&
+      !wheelUp.current
+    )
+      pinnedRef.current = true;
   };
 
   const fmtTime = (s: number) =>
@@ -278,14 +311,9 @@ const RecordingOverlay: React.FC = () => {
 
   // ---- Shared building blocks (one visual language for every overlay form) ----
   const waveform = (
-    <div className={`swave ${captureReady ? "ready" : "arming"}`}>
-      {levels.map((v, i) => (
-        <i
-          key={i}
-          style={{
-            height: `${Math.max(3, Math.min(18, 3 + Math.pow(v, 0.7) * 15))}px`,
-          }}
-        />
+    <div ref={waveRef} className={`swave ${captureReady ? "ready" : "arming"}`}>
+      {Array.from({ length: WAVE_BARS }, (_, i) => (
+        <i key={i} />
       ))}
     </div>
   );
@@ -390,6 +418,7 @@ const RecordingOverlay: React.FC = () => {
                 className={`stext-cap ${overflowing ? "overflowing" : ""}`}
                 ref={capRef}
                 onScroll={handleStreamScroll}
+                onWheel={handleStreamWheel}
               >
                 <p>
                   {loadingNotice && (
@@ -398,10 +427,11 @@ const RecordingOverlay: React.FC = () => {
                     </span>
                   )}
                   {noticeText && <span className="ndetail">{noticeText}</span>}
-                  <span className="committed">
-                    {streamText.committed ? streamText.committed + " " : ""}
-                  </span>
-                  <span className="tentative">{streamText.tentative}</span>
+                  <LiveText
+                    committed={streamText.committed}
+                    tentative={streamText.tentative}
+                    rewriting={working && workKind === "polishing"}
+                  />
                   {/* Drop the blinking caret once finalizing — it's no longer
                       capturing, and a static spinner conveys the work. */}
                   {!working && !loadingNotice && !liveNotice && (

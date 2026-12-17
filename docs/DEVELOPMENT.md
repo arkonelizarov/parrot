@@ -12,7 +12,7 @@ Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pai
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
-- No update checks inside the app yet: Say has no release feed, so `scripts/update.sh` installs the latest release. See `HAS_UPDATE_FEED` in `src-tauri/src/settings.rs`.
+- Updates come from Say's own releases on GitHub. Say checks `latest.json` there every four hours and installs with one click (`src-tauri/src/updates.rs`).
 
 ## Build
 
@@ -39,7 +39,7 @@ Raise `version` in `src-tauri/tauri.conf.json`, commit, push, then:
 scripts/release.sh notes.md
 ```
 
-It builds Say on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
+It builds Say on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Say again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
 
 ## Icons
 

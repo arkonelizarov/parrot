@@ -3,6 +3,10 @@
     "views": "View",
     "dictation": "Dictation",
     "private": "Audio stays on this computer.",
+    "update": {
+      "install": "Update to {{version}}",
+      "installing": "Updating…"
+    },
     "microphone": "Microphone",
     "microphoneDefault": "System default",
     "copy": "Keep the last text on the clipboard",
@@ -87,6 +91,7 @@
     "settings": "Open Say",
     "quit": "Quit",
     "cancel": "Cancel",
+    "update": "Update to {{version}}",
     "secureInputWarning": "⚠ Shortcuts blocked by Secure Input"
   },
   "onboarding": {
@@ -135,7 +140,9 @@
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
-    "transcriptionFailedTitle": "Transcription Failed"
+    "transcriptionFailedTitle": "Transcription Failed",
+    "updateFailedTitle": "Failed to Update",
+    "updateFailed": "Check your connection and that Say is in Applications, then try again."
   },
   "notices": {
     "errorOne": "{{n}} error",

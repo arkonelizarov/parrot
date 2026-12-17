@@ -195,6 +195,10 @@ pub fn initialize_shortcuts(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub fn shortcuts_initialized(app: &AppHandle) -> bool {
+    app.try_state::<ShortcutsInitialized>().is_some()
+}
+
 /// Mark onboarding as finished; called when its last screen closes, so quitting
 /// midway resumes the flow.
 #[specta::specta]
