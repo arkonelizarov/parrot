@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, events, type UpdateStatus } from "@/bindings";
 
-/** Offers a newer Say. One click installs it and starts Say again. */
+/** Offers a newer Parrot. One click installs it and starts Parrot again. */
 export const UpdateButton: React.FC = () => {
   const { t } = useTranslation();
   const [status, setStatus] = useState<UpdateStatus | null>(null);

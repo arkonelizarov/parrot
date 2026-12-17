@@ -1,6 +1,6 @@
-# Developing Say
+# Developing Parrot
 
-Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, used under the MIT license. It is not affiliated with or endorsed by Handy.
+Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pais, used under the MIT license. It is not affiliated with or endorsed by Handy.
 
 ## What differs from Handy
 
@@ -8,11 +8,11 @@ Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pai
 - Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
 - Its own sounds when recording starts and ends.
-- Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings.
+- Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier and the Keychain items keep that name, because changing them would lose permissions, settings and updates. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
-- Updates come from Say's own releases on GitHub. Say checks `latest.json` there every four hours and installs with one click (`src-tauri/src/updates.rs`).
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every four hours and installs with one click (`src-tauri/src/updates.rs`).
 
 ## Build
 
@@ -29,7 +29,7 @@ On macOS, set `APPLE_SIGNING_IDENTITY` to a certificate from `security find-iden
 
 ## The two AI shortcuts
 
-They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras, pasted into the window. Only the recognized text goes to that service, never the audio, and only for these two shortcuts. The key is kept in the macOS Keychain; on other systems it is in Say's settings file. Edit prompt changes what the AI does with your words; the standard prompts are in `src-tauri/src/prompts/`.
+They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras, pasted into the window. Only the recognized text goes to that service, never the audio, and only for these two shortcuts. The key is kept in the macOS Keychain; on other systems it is in Parrot's settings file. Edit prompt changes what the AI does with your words; the standard prompts are in `src-tauri/src/prompts/`.
 
 ## Release
 
@@ -39,11 +39,11 @@ Raise `version` in `src-tauri/tauri.conf.json`, commit, push, then:
 scripts/release.sh notes.md
 ```
 
-It builds Say on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Say again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
+It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
 
 ## Icons
 
-The lettering is "say" in Merchant Black, stored as outlines in `src/components/icons/sayPath.ts`.
+The parrot is one path in `src/components/icons/parrotPath.ts`, which the app and the script below both draw.
 
 ```bash
 swift scripts/icons.swift && bunx tauri icon src-tauri/icons/logo.png

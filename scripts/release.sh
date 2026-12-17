@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds Say, has Apple notarize it and publishes it as a GitHub release of the version in
+# Builds Parrot, has Apple notarize it and publishes it as a GitHub release of the version in
 # src-tauri/tauri.conf.json. Usage: scripts/release.sh <notes.md>
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Named outright: in a fork, gh picks the original repository by itself.
-REPO=arkonelizarov/say
+REPO=arkonelizarov/parrot
 NOTES=${1:?Usage: scripts/release.sh <notes.md>}
 NOTES=$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")
 VERSION=$(bun -p 'require("./src-tauri/tauri.conf.json").version')
@@ -30,11 +30,11 @@ export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity
 [ -n "$APPLE_SIGNING_IDENTITY" ] || { echo "No signing certificate"; exit 1; }
 
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app
-APP=src-tauri/target/release/bundle/macos/Say.app
+APP=src-tauri/target/release/bundle/macos/Parrot.app
 scripts/notarize.sh "$APP"
 
 # The same name every time: the README links to the latest one.
-ZIP=src-tauri/target/release/bundle/Say.zip
+ZIP=src-tauri/target/release/bundle/Parrot.zip
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
@@ -42,8 +42,8 @@ ditto -c -k --keepParent "$APP" "$ZIP"
 OUT=$(dirname "$ZIP")
 scripts/update-feed.sh "$APP" "$VERSION" "$NOTES" "https://github.com/$REPO/releases/download/$TAG" "$OUT"
 
-gh release create "$TAG" "$ZIP" "$OUT/Say.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
-  --title "Say $VERSION" --notes-file "$NOTES"
+gh release create "$TAG" "$ZIP" "$OUT/Parrot.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
+  --title "Parrot $VERSION" --notes-file "$NOTES"
 
 # The copy to use is the one in Applications. A build replaces this one's files,
 # which breaks it if it is running.

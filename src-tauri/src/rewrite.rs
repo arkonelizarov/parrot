@@ -43,7 +43,7 @@ impl Rewrite {
         }
     }
 
-    /// The instructions the AI gets: the user's own, or Say's.
+    /// The instructions the AI gets: the user's own, or Parrot's.
     pub fn prompt(self, settings: &AppSettings) -> String {
         let prompt = settings
             .rewrite_prompts
@@ -54,7 +54,7 @@ impl Rewrite {
         format!("{prompt}\n\n{FRAME}")
     }
 
-    /// Say's own prompt, as the user sees it when editing.
+    /// Parrot's own prompt, as the user sees it when editing.
     fn standard_prompt(self) -> String {
         match self {
             Self::Clean => include_str!("prompts/instruction.txt"),
@@ -124,7 +124,7 @@ fn version_numbers(version: &str) -> Option<Vec<u32>> {
 pub struct AiPrompt {
     /// What it uses now.
     text: String,
-    /// What Say comes with.
+    /// What Parrot comes with.
     standard: String,
 }
 
@@ -140,8 +140,8 @@ pub fn get_ai_prompt(app: AppHandle, binding_id: String) -> Result<AiPrompt, Str
     Ok(AiPrompt { text, standard })
 }
 
-/// Saves the user's own prompt. An empty one, or Say's own text, goes back to
-/// Say's, so that it keeps improving with updates.
+/// Saves the user's own prompt. An empty one, or Parrot's own text, goes back to
+/// Parrot's, so that it keeps improving with updates.
 #[tauri::command]
 #[specta::specta]
 pub fn set_ai_prompt(app: AppHandle, binding_id: String, text: String) -> Result<(), String> {

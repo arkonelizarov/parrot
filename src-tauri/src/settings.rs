@@ -502,7 +502,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub post_process_selected_prompt_id: Option<String>,
     /// The user's own prompts for the AI shortcuts, by binding id. A shortcut
-    /// that isn't here uses Say's.
+    /// that isn't here uses Parrot's.
     #[serde(default)]
     pub rewrite_prompts: HashMap<String, String>,
     #[serde(default)]
@@ -588,7 +588,7 @@ fn default_model() -> String {
 
 const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 6;
 
-/// The languages Say hears, always both at once. There is no picker.
+/// The languages Parrot hears, always both at once. There is no picker.
 const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
 
 fn dictation_languages() -> Vec<String> {
@@ -730,7 +730,7 @@ fn default_post_process_enabled() -> bool {
 }
 
 fn default_app_language() -> String {
-    // Say's interface is in English only.
+    // Parrot's interface is in English only.
     "en".to_string()
 }
 
@@ -1416,7 +1416,7 @@ fn apply_settings_migrations(
         updated = true;
     }
 
-    // Say hears two languages and is written in one, with no picker for
+    // Parrot hears two languages and is written in one, with no picker for
     // either, so a value from an older build must not linger unseen.
     if settings.spoken_languages != DICTATION_LANGUAGES {
         settings.spoken_languages = dictation_languages();

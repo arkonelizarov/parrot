@@ -441,9 +441,9 @@ pub fn tray_tooltip() -> String {
 
 fn version_label() -> String {
     if cfg!(debug_assertions) {
-        format!("Say v{} (Dev)", env!("CARGO_PKG_VERSION"))
+        format!("Parrot v{} (Dev)", env!("CARGO_PKG_VERSION"))
     } else {
-        format!("Say v{}", env!("CARGO_PKG_VERSION"))
+        format!("Parrot v{}", env!("CARGO_PKG_VERSION"))
     }
 }
 

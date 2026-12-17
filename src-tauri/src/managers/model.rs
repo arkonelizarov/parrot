@@ -156,7 +156,7 @@ pub struct ModelDescriptor {
     pub accuracy_score: f32,
     /// Editorial sort priority across the whole catalog (lower = higher). Drives
     /// list ordering; independent of `recommended`.
-    #[allow(dead_code)] // Say lists its models in OFFERED_MODELS' order.
+    #[allow(dead_code)] // Parrot lists its models in OFFERED_MODELS' order.
     pub recommended_rank: Option<u32>,
     /// Whether this is part of the small curated set shown to new users in
     /// onboarding (and badged "Recommended"). A model can be ranked for ordering
@@ -237,7 +237,7 @@ impl ModelDescriptor {
     }
 }
 
-/// The only models Say offers, in order of preference; the first is the
+/// The only models Parrot offers, in order of preference; the first is the
 /// default. Each hears Russian and English within one phrase. GigaAM is the
 /// smaller and faster one; Parakeet keeps more whole English sentences in
 /// Latin script. Whisper is left out: it settles on one language per stretch

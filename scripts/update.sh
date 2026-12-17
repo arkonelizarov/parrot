@@ -1,11 +1,13 @@
 #!/bin/bash
-# Installs the latest Say release over the one in Applications, or for the first time.
+# Installs the latest Parrot release over the one in Applications, or for the first time.
 # Settings, history and macOS permissions stay. Meant to be piped into bash.
 set -euo pipefail
 
-REPO=arkonelizarov/say
+REPO=arkonelizarov/parrot
 ID=co.superdone.say
-APP=/Applications/Say.app
+APP=/Applications/Parrot.app
+# What it was called up to 0.1.6.
+OLD=/Applications/Say.app
 
 version() {
   /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$1/Contents/Info.plist" 2>/dev/null || true
@@ -17,51 +19,52 @@ running() {
 
 # A function, so bash has read the whole script before any of it runs.
 main() {
-  local latest current
+  local latest current installed=$APP
+  [ -d "$APP" ] || [ ! -d "$OLD" ] || installed=$OLD
   # The latest release redirects to its tag.
   latest=$(curl -fsSLo /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")
   latest=${latest##*/v}
-  current=$(version "$APP")
+  current=$(version "$installed")
   if [ "$current" = "$latest" ]; then
-    echo "Say $current is the latest version"
+    echo "Parrot $current is the latest version"
     exit 0
   fi
 
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
-  echo "Downloading Say $latest"
-  curl -fL --progress-bar -o "$TMP/Say.zip" "https://github.com/$REPO/releases/download/v$latest/Say.zip"
-  ditto -x -k "$TMP/Say.zip" "$TMP"
-  # Only a build signed by Say's developer, or macOS would ask for the permissions again.
+  echo "Downloading Parrot $latest"
+  curl -fL --progress-bar -o "$TMP/Parrot.zip" "https://github.com/$REPO/releases/download/v$latest/Parrot.zip"
+  ditto -x -k "$TMP/Parrot.zip" "$TMP"
+  # Only a build signed by Parrot's developer, or macOS would ask for the permissions again.
   codesign --verify --deep --strict \
-    -R='anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT"' "$TMP/Say.app" ||
-    { echo "The download isn't signed by Say's developer, nothing was changed"; exit 1; }
+    -R='anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT"' "$TMP/Parrot.app" ||
+    { echo "The download isn't signed by Parrot's developer, nothing was changed"; exit 1; }
 
   # Replacing the files of a running app breaks it.
-  if [ -d "$APP" ] && running; then
+  if [ -d "$installed" ] && running; then
     osascript -e "tell application id \"$ID\" to quit" >/dev/null
     for _ in {1..50}; do
       running || break
       sleep 0.2
     done
-    ! running || { echo "Say didn't quit, nothing was changed"; exit 1; }
+    ! running || { echo "Parrot didn't quit, nothing was changed"; exit 1; }
   fi
 
   # The old copy goes only once the new one is in place.
-  if [ -d "$APP" ]; then
-    mv "$APP" "$TMP/Old.app" || {
+  if [ -d "$installed" ]; then
+    mv "$installed" "$TMP/Old.app" || {
       echo "Allow Terminal in System Settings > Privacy & Security > App Management, then try again"
       exit 1
     }
   fi
-  if ! ditto "$TMP/Say.app" "$APP"; then
+  if ! ditto "$TMP/Parrot.app" "$APP"; then
     rm -rf "$APP"
-    [ ! -d "$TMP/Old.app" ] || mv "$TMP/Old.app" "$APP"
-    echo "Couldn't install Say $latest, the previous version is back"
+    [ ! -d "$TMP/Old.app" ] || mv "$TMP/Old.app" "$installed"
+    echo "Couldn't install Parrot $latest, the previous version is back"
     exit 1
   fi
   open "$APP"
-  echo "Say ${current:+$current → }$latest"
+  echo "Parrot ${current:+$current → }$latest"
 }
 
 main </dev/null

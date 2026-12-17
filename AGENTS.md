@@ -71,21 +71,21 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
-- `updates.rs` - Checks GitHub for a newer Say and installs it
+- `updates.rs` - Checks GitHub for a newer Parrot and installs it
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function
 - `utils.rs` - Platform detection helpers
 
 ### Frontend Structure (src/)
 
-Say has one small window. Think twice before adding a setting to it.
+Parrot has one small window. Think twice before adding a setting to it.
 
 - `App.tsx` - Setup or the main window (Dictation and History)
 - `components/dictation/` - The three shortcuts, the AI key, the settings and the model download
 - `components/history/` - What was dictated
 - `components/setup/` - First run, or a missing permission: permissions and the model on one screen
 - `components/notices/NoticePanel.tsx` - The one place notices are drawn, as a toast or the full list
-- `lib/models/offered.ts` - The models Say offers; keep in step with `OFFERED_MODELS` in `managers/model.rs`
+- `lib/models/offered.ts` - The models Parrot offers; keep in step with `OFFERED_MODELS` in `managers/model.rs`
 - `lib/notices.ts` - Maps each notice code to its text
 - `stores/` - Zustand stores: settings, models, notices
 - `hooks/useSettings.ts` - Settings state management hook
@@ -241,6 +241,6 @@ See [Handy's README](https://github.com/cjpais/Handy#troubleshooting).
 
 ## GitHub workflow for AI coding assistants
 
-Say lives at `arkonelizarov/say`. In a fork `gh` picks the original repository by itself, so always pass `--repo arkonelizarov/say`, and never open anything in `cjpais/Handy`.
+Parrot lives at `arkonelizarov/parrot`. In a fork `gh` picks the original repository by itself, so always pass `--repo arkonelizarov/parrot`, and never open anything in `cjpais/Handy`.
 
 **Commits:** Use conventional commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`). Focus the message on _why_, not _what_.

@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/icon.png" width="128" alt="Say icon">
+<img src="docs/icon.png" width="128" alt="Parrot icon">
 
-# Say
+# Parrot
 
 **Very simple dictation for the Mac, in Russian and English.**
 
 Press a shortcut, talk, and the text appears where your cursor is.
 
-### [Download for Mac](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip)
+### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip)
 
-<img src="docs/screenshot.png" width="460" alt="The Say window: three shortcuts for dictation, an instruction for AI and a translation to English, and a few settings below">
+<img src="docs/screenshot.png" width="460" alt="The Parrot window: three shortcuts for dictation, an instruction for AI and a translation to English, and a few settings below">
 
 </div>
 
@@ -28,23 +28,23 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 ## Get started
 
-1. [Download Say](https://github.com/arkonelizarov/say/releases/latest/download/Say.zip), move it to Applications and open it.
-2. Allow the microphone and Accessibility, and let Say download its speech model, about 250 MB.
+1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip), move it to Applications and open it.
+2. Allow the microphone and Accessibility, and let Parrot download its speech model, about 250 MB.
 3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
 4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.
 
-You can change every shortcut, and the prompt behind each AI one. Say needs a Mac with Apple silicon.
+You can change every shortcut, and the prompt behind each AI one. Parrot needs a Mac with Apple silicon.
 
 ## Update
 
-When a new version is out, Say offers it at the bottom of its window and in the menu bar. One click installs it and keeps your settings, history and permissions.
+When a new version is out, Parrot offers it at the bottom of its window and in the menu bar. One click installs it and keeps your settings, history and permissions.
 
-If you have 0.1.5 or older, download Say once more, or run this in Terminal:
+If you have 0.1.5 or older, download Parrot once more, or run this in Terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/arkonelizarov/say/main/scripts/update.sh | bash
+curl -fsSL https://raw.githubusercontent.com/arkonelizarov/parrot/main/scripts/update.sh | bash
 ```
 
 ---
 
-<sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Say is not affiliated with or endorsed by Handy.</sub>
+<sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Parrot is not affiliated with or endorsed by Handy.</sub>

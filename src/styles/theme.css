@@ -1,4 +1,4 @@
-/* Say colors: every color the app uses comes from here. Pick by job:
+/* Parrot colors: every color the app uses comes from here. Pick by job:
  * greys (ink-2, ink-3, line-strong, line, wash) for text, edges and fills;
  * background for the window, card for anything that sits on it, sidebar for
  * the source list; logo-primary / background-ui (system blue) for links and
@@ -178,7 +178,7 @@
  * Explicit theme override, driven by the `theme` setting via
  * `document.documentElement.dataset.theme`. When set, the higher-specificity
  * attribute selectors win over the `prefers-color-scheme` media query above,
- * so a user can keep Say light or dark regardless of the OS setting.
+ * so a user can keep Parrot light or dark regardless of the OS setting.
  * `system` (or no attribute) leaves the OS in charge.
  *
  * Lives here (not in App.css) so every window that imports the shared palette —

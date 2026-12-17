@@ -148,7 +148,7 @@ fn show_main_window_on_main(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Frees a hidden main window, whose page takes more memory than the rest of
-/// Say. It's built again when it's next shown.
+/// Parrot. It's built again when it's next shown.
 fn release_hidden_main_window(app: &AppHandle) {
     let app = app.clone();
     let shown = MAIN_WINDOW_SHOWN.load(Ordering::SeqCst);
@@ -184,7 +184,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     // for portable mode (redirects WebView2 cache to portable Data dir)
     let mut win_builder =
         tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
-            .title("Say")
+            .title("Parrot")
             .inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
             .min_inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
             .resizable(true)
@@ -1191,7 +1191,7 @@ pub fn run(cli_args: CliArgs) {
     // `app` is only used by the macOS arm.
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     app.run(|app, event| match &event {
-        // No window is left, which is how Say spends most of its time. Quitting
+        // No window is left, which is how Parrot spends most of its time. Quitting
         // comes with a code.
         tauri::RunEvent::ExitRequested {
             code: None, api, ..

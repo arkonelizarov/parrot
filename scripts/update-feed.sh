@@ -1,10 +1,10 @@
 #!/bin/bash
-# Makes what the app's own updates need: Say.app.tar.gz, signed, and latest.json, which
-# points to it. Usage: scripts/update-feed.sh <Say.app> <version> <notes.md> <url> <folder>
+# Makes what the app's own updates need: Parrot.app.tar.gz, signed, and latest.json, which
+# points to it. Usage: scripts/update-feed.sh <Parrot.app> <version> <notes.md> <url> <folder>
 set -euo pipefail
-[ $# = 5 ] || { echo "Usage: scripts/update-feed.sh <Say.app> <version> <notes.md> <url> <folder>"; exit 1; }
+[ $# = 5 ] || { echo "Usage: scripts/update-feed.sh <Parrot.app> <version> <notes.md> <url> <folder>"; exit 1; }
 APP=$1 VERSION=$2 NOTES=$3 URL=$4 OUT=$5
-ARCHIVE=$OUT/Say.app.tar.gz
+ARCHIVE=$OUT/Parrot.app.tar.gz
 
 rm -f "$ARCHIVE" "$ARCHIVE.sig"
 # Without macOS's extra ._ files, which would break the app's signature.
@@ -12,7 +12,7 @@ COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" -C "$(dirname "$APP")" "$(basename "$APP"
 TAURI_SIGNING_PRIVATE_KEY=$(security find-generic-password -s co.superdone.say.updater-key -w) \
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" bunx tauri signer sign "$ARCHIVE" >/dev/null
 
-python3 - "$VERSION" "$NOTES" "$URL/Say.app.tar.gz" "$ARCHIVE.sig" "$OUT/latest.json" <<'PY'
+python3 - "$VERSION" "$NOTES" "$URL/Parrot.app.tar.gz" "$ARCHIVE.sig" "$OUT/latest.json" <<'PY'
 import datetime, json, sys
 version, notes, url, signature, out = sys.argv[1:]
 json.dump({

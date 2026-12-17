@@ -1,13 +1,13 @@
 import React from "react";
-import { SAY_BOX, SAY_PATH } from "./sayPath";
+import { PARROT_BOX, PARROT_PATH } from "./parrotPath";
 
-// The icon's 824 body and lettering, as scripts/icons.swift draws them.
+// The icon's 824 body and parrot, as scripts/icons.swift draws them.
 const SIZE = 824;
-const SCALE = (SIZE - 2 * 122) / SAY_BOX.width;
-const X = SIZE / 2 - (SAY_BOX.x + SAY_BOX.width * 0.49) * SCALE;
-const Y = SIZE / 2 - (SAY_BOX.y / 2) * SCALE;
+const SCALE = 500 / PARROT_BOX.height;
+const X = SIZE / 2 - (PARROT_BOX.x + PARROT_BOX.width / 2) * SCALE;
+const Y = SIZE / 2 - (PARROT_BOX.y + PARROT_BOX.height / 2) * SCALE;
 
-/** Say's app icon, without the margin macOS wants around it. */
+/** Parrot's app icon, without the margin macOS wants around it. */
 const AppIcon: React.FC<{ size: number; className?: string }> = ({
   size,
   className,
@@ -22,7 +22,8 @@ const AppIcon: React.FC<{ size: number; className?: string }> = ({
   >
     <rect width={SIZE} height={SIZE} rx="185" fill="var(--color-brand)" />
     <path
-      d={SAY_PATH}
+      d={PARROT_PATH}
+      fillRule="evenodd"
       transform={`translate(${X} ${Y}) scale(${SCALE})`}
       fill="var(--color-brand-ink)"
     />

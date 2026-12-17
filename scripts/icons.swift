@@ -1,12 +1,12 @@
-// Draws Say's app icon and menu bar icons. Run from the repository root:
+// Draws Parrot's app icon and menu bar icons. Run from the repository root:
 //   swift scripts/icons.swift && bunx tauri icon src-tauri/icons/logo.png
 import AppKit
 
-let source = try String(contentsOfFile: "src/components/icons/sayPath.ts", encoding: .utf8)
-let data = source.components(separatedBy: "SAY_PATH = \"")[1].components(separatedBy: "\"")[0]
+let source = try String(contentsOfFile: "src/components/icons/parrotPath.ts", encoding: .utf8)
+let data = source.components(separatedBy: "PARROT_PATH = \"")[1].components(separatedBy: "\"")[0]
 
-/// The "say" outlines, y up.
-let letters: CGPath = {
+/// The parrot's outlines, y up.
+let parrot: CGPath = {
     let path = CGMutablePath()
     let scanner = Scanner(string: data)
     func point() -> CGPoint {
@@ -26,19 +26,17 @@ let letters: CGPath = {
     return path
 }()
 
-/// Fits the lettering into `rect`, centred by eye: the line of letters sits in
-/// the middle, the tail of the "y" hangs below, and the word moves right a touch
-/// because "sa" is heavier than "y".
-func drawLetters(in rect: CGRect, condensed: CGFloat = 1) {
+/// Fits the parrot into the middle of `rect`.
+func drawParrot(in rect: CGRect) {
     let context = NSGraphicsContext.current!.cgContext
-    let box = letters.boundingBoxOfPath
-    let scale = min(rect.width / (box.width * condensed), rect.height / box.height)
+    let box = parrot.boundingBoxOfPath
+    let scale = min(rect.width / box.width, rect.height / box.height)
     context.saveGState()
     context.translateBy(x: rect.midX, y: rect.midY)
-    context.scaleBy(x: scale * condensed, y: scale)
-    context.translateBy(x: -(box.midX - box.width * 0.01), y: -box.maxY / 2)
-    context.addPath(letters)
-    context.fillPath()
+    context.scaleBy(x: scale, y: scale)
+    context.translateBy(x: -box.midX, y: -box.midY)
+    context.addPath(parrot)
+    context.fillPath(using: .evenOdd)
     context.restoreGState()
 }
 
@@ -51,39 +49,41 @@ func write(_ name: String, width: Int, height: Int, draw: () -> Void) throws {
     try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "src-tauri/\(name).png"))
 }
 
-/// App icon on Apple's 1024 grid (824 body): one flat colour, black letters.
+/// App icon on Apple's 1024 grid (824 body): one flat colour, a black parrot.
 func drawAppIcon(size: CGFloat) {
     let unit = size / 1024
     let body = CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: 100 * unit, dy: 100 * unit)
     NSColor(srgbRed: 208 / 255, green: 1, blue: 0, alpha: 1).set()
     NSBezierPath(roundedRect: body, xRadius: 185 * unit, yRadius: 185 * unit).fill()
     NSColor.black.set()
-    drawLetters(in: body.insetBy(dx: 122 * unit, dy: 200 * unit))
+    drawParrot(in: body.insetBy(dx: 162 * unit, dy: 162 * unit))
 }
 
 enum TrayState { case idle, warning, recording, transcribing }
 
-/// Menu bar badge, 23x18 pt at 4x. Idle is an outline, recording is solid with
-/// cut-out letters, transcribing is an outline with three dots.
+/// Menu bar icon, 23x18 pt at 4x. Idle is the parrot alone, recording is a solid
+/// badge with the parrot cut out, transcribing is an outlined badge with three dots.
 func drawTray(_ state: TrayState, color: NSColor) {
     let context = NSGraphicsContext.current!.cgContext
     context.scaleBy(x: 4, y: 4)
-    let bounds = CGRect(x: 1, y: 2, width: 21, height: 14)
-    let badge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+    let bounds = CGRect(x: 1, y: 1, width: 21, height: 16)
+    let badge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
     color.set()
     badge.lineWidth = 1
-    badge.stroke()
-    if state == .recording {
+    switch state {
+    case .idle, .warning:
+        drawParrot(in: bounds)
+    case .recording:
+        badge.stroke()
         badge.fill()
         context.setBlendMode(.destinationOut)
-    }
-    if state == .transcribing {
+        drawParrot(in: bounds.insetBy(dx: 2, dy: 2))
+    case .transcribing:
+        badge.stroke()
         for i in -1...1 {
             NSBezierPath(ovalIn: CGRect(x: bounds.midX + CGFloat(i) * 5 - 1.25, y: bounds.midY - 1.25,
                                         width: 2.5, height: 2.5)).fill()
         }
-    } else {
-        drawLetters(in: bounds.insetBy(dx: 2.5, dy: 2.5), condensed: 0.95)
     }
     if state == .warning {
         context.setBlendMode(.destinationOut)

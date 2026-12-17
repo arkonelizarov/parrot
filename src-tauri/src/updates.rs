@@ -1,4 +1,4 @@
-//! Keeps Say up to date. It asks GitHub for the latest release now and then,
+//! Keeps Parrot up to date. It asks GitHub for the latest release now and then,
 //! the window and the tray offer a newer one, and installing it takes one
 //! click. `scripts/release.sh` publishes the feed this reads.
 
@@ -60,7 +60,7 @@ fn change(app: &AppHandle, update: impl FnOnce(&mut UpdateStatus)) -> bool {
     true
 }
 
-/// Looks for updates for as long as Say runs. Never in a debug build, which an
+/// Looks for updates for as long as Parrot runs. Never in a debug build, which an
 /// update would replace.
 pub fn watch(app: &AppHandle) {
     if cfg!(debug_assertions) {
@@ -84,7 +84,7 @@ pub fn watch(app: &AppHandle) {
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     let found = app.updater()?.check().await?.map(|update| update.version);
     if let Some(version) = &found {
-        info!("Say {version} is out");
+        info!("Parrot {version} is out");
     }
     change(app, |status| {
         if !status.installing {

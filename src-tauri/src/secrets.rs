@@ -1,5 +1,5 @@
 //! Where the user's AI keys are kept: the macOS Keychain, which encrypts them
-//! and lets only Say read them. Other systems still keep them in the settings
+//! and lets only Parrot read them. Other systems still keep them in the settings
 //! file.
 
 use std::collections::HashMap;

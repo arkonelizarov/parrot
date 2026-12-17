@@ -35,7 +35,7 @@
       "connecting": "Connecting…",
       "progress": "{{done}} of {{total}}",
       "checking": "Checking the file…",
-      "waiting": "Waiting for a connection. Say keeps trying",
+      "waiting": "Waiting for a connection. Parrot keeps trying",
       "cancel": "Cancel"
     },
     "history": {
@@ -62,7 +62,7 @@
       "done": "Start",
       "checkFailed": "Couldn't check the permissions",
       "requestFailed": "Couldn't ask for the permission",
-      "accessibilityStuck": "Turn Say on in the list. If it already is, remove it with “−” and press Allow again"
+      "accessibilityStuck": "Turn Parrot on in the list. If it already is, remove it with “−” and press Allow again"
     },
     "ai": {
       "placeholder": "Paste your AI API key",
@@ -71,7 +71,7 @@
       "note": "Works with Anthropic, OpenAI, OpenRouter, Groq or Cerebras. Kept in your Keychain.",
       "sentTo": "Text goes to {{name}}",
       "remove": "Remove key",
-      "unknownKey": "This doesn't look like a key from a service Say knows.",
+      "unknownKey": "This doesn't look like a key from a service Parrot knows.",
       "rejected": "The service didn't accept this key.",
       "unreachable": "Couldn't reach the service. Check your connection.",
       "notSaved": "The key couldn't be saved in your Keychain."
@@ -88,7 +88,7 @@
     }
   },
   "tray": {
-    "settings": "Open Say",
+    "settings": "Open Parrot",
     "quit": "Quit",
     "cancel": "Cancel",
     "update": "Update to {{version}}",
@@ -124,25 +124,25 @@
     "noInputDeviceTitle": "No Microphone Found",
     "noInputDevice": "No audio input device was detected. Please connect a microphone or headset and try again.",
     "microphoneSilentTitle": "Microphone Is Silent",
-    "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different one in Say.",
+    "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different one in Parrot.",
     "recordingFailedTitle": "Failed to Start Recording",
-    "modelLoadFailed": "Try again, or choose the other recognition option in Say.",
+    "modelLoadFailed": "Try again, or choose the other recognition option in Parrot.",
     "modelLoadFailedTitle": "Failed to Load Model",
-    "noModelSelected": "Open Say and download speech recognition.",
+    "noModelSelected": "Open Parrot and download speech recognition.",
     "noModelSelectedTitle": "Speech Recognition Missing",
     "modelDownloadFailed": "Download failed",
     "pasteFailedTitle": "Failed to Paste Text",
     "pasteFailed": "Text could not be pasted into the active application.",
     "pasteBlockedElevatedTitle": "Can't Paste into Admin Apps",
-    "pasteBlockedElevated": "The active application is running as administrator, so Say can't paste into it. You can copy the transcript from History.",
+    "pasteBlockedElevated": "The active application is running as administrator, so Parrot can't paste into it. You can copy the transcript from History.",
     "postProcessFailedTitle": "Pasted Without AI",
-    "postProcessFailed": "The AI didn't answer, so your words were pasted as you said them. Check your connection and the API key in Say.",
+    "postProcessFailed": "The AI didn't answer, so your words were pasted as you said them. Check your connection and the API key in Parrot.",
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
     "transcriptionFailedTitle": "Transcription Failed",
     "updateFailedTitle": "Failed to Update",
-    "updateFailed": "Check your connection and that Say is in Applications, then try again."
+    "updateFailed": "Check your connection and that Parrot is in Applications, then try again."
   },
   "notices": {
     "errorOne": "{{n}} error",

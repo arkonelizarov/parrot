@@ -2,7 +2,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import en from "./locales/en/translation.json";
 
-// Say is in English only. Text still lives in one file, which the tray is
+// Parrot is in English only. Text still lives in one file, which the tray is
 // built from too (see build.rs).
 i18n.use(initReactI18next).init({
   resources: { en: { translation: en } },

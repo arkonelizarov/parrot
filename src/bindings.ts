@@ -264,8 +264,8 @@ async getAiPrompt(bindingId: string) : Promise<Result<AiPrompt, string>> {
 }
 },
 /**
- * Saves the user's own prompt. An empty one, or Say's own text, goes back to
- * Say's, so that it keeps improving with updates.
+ * Saves the user's own prompt. An empty one, or Parrot's own text, goes back to
+ * Parrot's, so that it keeps improving with updates.
  */
 async setAiPrompt(bindingId: string, text: string) : Promise<Result<null, string>> {
     try {
@@ -1138,7 +1138,7 @@ export type AiPrompt = {
  */
 text: string; 
 /**
- * What Say comes with.
+ * What Parrot comes with.
  */
 standard: string }
 export type AppSettings = { 
@@ -1182,7 +1182,7 @@ selected_channel?: number | null; clamshell_microphone?: string | null; selected
 spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; custom_words?: string[]; model_unload_timeout?: ModelUnloadTimeout; word_correction_threshold?: number; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; paste_method?: PasteMethod; clipboard_handling?: ClipboardHandling; auto_submit?: boolean; auto_submit_key?: AutoSubmitKey; post_process_enabled?: boolean; post_process_provider_id?: string; post_process_providers?: PostProcessProvider[]; post_process_api_keys?: SecretMap; post_process_models?: Partial<{ [key in string]: string }>; post_process_prompts?: LLMPrompt[]; post_process_selected_prompt_id?: string | null; 
 /**
  * The user's own prompts for the AI shortcuts, by binding id. A shortcut
- * that isn't here uses Say's.
+ * that isn't here uses Parrot's.
  */
 rewrite_prompts?: Partial<{ [key in string]: string }>; mute_while_recording?: boolean; append_trailing_space?: boolean; app_language?: string; theme?: Theme; experimental_enabled?: boolean; lazy_stream_close?: boolean; 
 /**

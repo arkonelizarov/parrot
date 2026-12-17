@@ -1,7 +1,7 @@
 [package]
 name = "handy"
-version = "0.1.6"
-description = "Say"
+version = "0.1.7"
+description = "Parrot"
 authors = ["cjpais"]
 edition = "2021"
 license = "MIT"

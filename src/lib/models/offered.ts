@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { useModelStore } from "@/stores/modelStore";
 import { downloadStateOf } from "./downloadState";
 
-/** The models Say offers, as `OFFERED_MODELS` in managers/model.rs lists them. */
+/** The models Parrot offers, as `OFFERED_MODELS` in managers/model.rs lists them. */
 export const FAST_MODEL =
   "handy-computer/gigaam-v4-e2e-rnnt-gguf/gigaam-v4-e2e-rnnt-Q8_0.gguf";
 export const ENGLISH_MODEL =
