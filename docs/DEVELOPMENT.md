@@ -7,7 +7,7 @@ Say is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ Pai
 - One small window: how to dictate, a handful of settings, and the history. Everything else Handy lets you configure keeps its default.
 - Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
-- Its own sounds when recording starts and ends, made by `scripts/sounds.py`.
+- Its own sounds when recording starts and ends.
 - Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings.
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
