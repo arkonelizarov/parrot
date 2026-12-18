@@ -659,7 +659,29 @@ async fn replace_and_restart(
     } else {
         std::env::set_var(UPDATED_HIDDEN, "1");
     }
+    #[cfg(target_os = "macos")]
+    if let Err(e) = quit_and_reopen(app) {
+        warn!("Could not leave the restart to macOS: {e}");
+    }
     app.restart()
+}
+
+/// Only returns if it fails.
+#[cfg(target_os = "macos")]
+fn quit_and_reopen(app: &AppHandle) -> std::io::Result<()> {
+    let binary = std::env::current_exe()?;
+    let bundle =
+        bundle_of(&binary).ok_or_else(|| std::io::Error::other("Parrot isn't in an app"))?;
+    let env: Vec<String> = [UPDATED_TO, UPDATED_HIDDEN]
+        .iter()
+        .filter_map(|name| Some(format!("{name}={}", std::env::var(name).ok()?)))
+        .collect();
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    crate::reopen::after_quitting(bundle, &env, &args)?;
+    app.exit(0);
+    loop {
+        std::thread::sleep(Duration::MAX);
+    }
 }
 
 #[tauri::command]

@@ -25,6 +25,8 @@ pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
 mod renamed;
+#[cfg(target_os = "macos")]
+mod reopen;
 mod rewrite;
 mod secrets;
 mod secure_input;

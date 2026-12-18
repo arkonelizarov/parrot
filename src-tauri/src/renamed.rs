@@ -85,8 +85,8 @@ fn remove_leftovers(library: &Path) {
     let _ = std::fs::remove_file(library.join("Preferences").join(format!("{OLD}.plist")));
 }
 
-/// An update starts Parrot as a child of the old one, and macOS may count the
-/// permissions a child asks for as its parent's. Opened by macOS it has none.
+/// Up to 0.3.1, an update starts Parrot as a child of the old one, and macOS may
+/// count the permissions a child asks for as its parent's.
 #[cfg(target_os = "macos")]
 fn start_again() {
     let Ok(binary) = std::env::current_exe() else {
@@ -95,13 +95,13 @@ fn start_again() {
     let Some(bundle) = crate::updates::bundle_of(&binary) else {
         return;
     };
-    let mut open = std::process::Command::new("/usr/bin/open");
-    open.args(["-g", "-n"]).arg(bundle);
-    if crate::updates::was_updated_hidden() {
-        open.args(["--args", "--start-hidden"]);
-    }
+    let args: &[std::ffi::OsString] = if crate::updates::was_updated_hidden() {
+        &["--start-hidden".into()]
+    } else {
+        &[]
+    };
     // If it doesn't work, this one goes on.
-    if open.status().is_ok_and(|status| status.success()) {
+    if crate::reopen::after_quitting(bundle, &[], args).is_ok() {
         std::process::exit(0);
     }
 }

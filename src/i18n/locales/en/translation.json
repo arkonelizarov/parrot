@@ -95,7 +95,7 @@
       "renamedTitle": "Allow Parrot once more",
       "renamedDetail": "It has a new name inside macOS, so macOS asks again. Your settings and history are still here.",
       "renamedAutoLaunch": "Auto-launch is off",
-      "renamedAutoLaunchDetail": "Turn on Auto-launch to have Parrot ready after you log in.",
+      "renamedAutoLaunchDetail": "Turn on Auto-launch to have Parrot ready after you log in. If Login Items in System Settings still lists Say, remove it there, or it keeps opening Parrot.",
       "renamedAiKey": "Paste your AI key again",
       "renamedAiKeyDetail": "macOS didn't let Parrot take it over under its new name.",
       "microphone": "To hear you",
