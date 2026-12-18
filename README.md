@@ -41,7 +41,7 @@ You can change every shortcut, and the prompt behind each AI one. Parrot needs a
 
 Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and its window is closed. To get it right away, click **Update** at the bottom of the window or in the menu bar. You can also switch **Auto-update** off and only get the button. Your settings, history and permissions stay.
 
-Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key.
+Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key. If Login Items in System Settings still lists Say, remove it there.
 
 If you have 0.3.0 or older, Parrot can't update by itself. Download it once more, or run this in Terminal:
 

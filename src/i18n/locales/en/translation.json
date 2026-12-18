@@ -107,7 +107,7 @@
       "done": "Start",
       "checkFailed": "Couldn't check the permissions",
       "requestFailed": "Couldn't ask for the permission",
-      "accessibilityStuck": "Turn Parrot on in the list. If it already is, remove it with “−” and press Allow again"
+      "accessibilityStuck": "Turn Parrot on in the list. Not there? Reopen System Settings. Already on? Remove it with “–” and press Allow again"
     },
     "ai": {
       "placeholder": "Paste your AI API key",
