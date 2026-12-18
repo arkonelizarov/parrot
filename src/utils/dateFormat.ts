@@ -15,12 +15,11 @@ export const formatDateTime = (timestamp: string, locale: string): string => {
       return timestamp; // Return original if invalid
     }
 
-    return new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
+    // The system's own format: its language and region, not the interface's.
+    void locale;
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
     }).format(date);
   } catch (error) {
     console.error("Failed to format date:", error);

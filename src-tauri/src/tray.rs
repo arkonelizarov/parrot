@@ -65,6 +65,8 @@ struct MenuInputs {
     notice: Option<NoticeCode>,
     /// The version to offer as an update.
     update: Option<String>,
+    /// The last few dictations, as entry id and a short line to show.
+    recent: Vec<(i64, String)>,
     locale: String,
 }
 
@@ -341,8 +343,40 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             secure_input,
             notice: notice.map(|notice| notice.code),
             update: crate::updates::offered(app),
+            recent: recent_lines(app),
             locale: settings.app_language,
         },
+    }
+}
+
+/// How many recent dictations the menu offers to copy.
+const RECENT_COUNT: usize = 3;
+/// How much of each it shows.
+const RECENT_CHARS: usize = 50;
+
+/// The menu item id of a recent dictation.
+pub const RECENT_PREFIX: &str = "recent_";
+
+fn recent_lines(app: &AppHandle) -> Vec<(i64, String)> {
+    let Some(history) = app.try_state::<std::sync::Arc<crate::managers::history::HistoryManager>>()
+    else {
+        return Vec::new();
+    };
+    history
+        .recent_texts(RECENT_COUNT)
+        .into_iter()
+        .map(|(id, text)| (id, short_line(&text)))
+        .collect()
+}
+
+/// One line of at most `RECENT_CHARS` characters, cut with an ellipsis.
+fn short_line(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= RECENT_CHARS {
+        line
+    } else {
+        let cut: String = line.chars().take(RECENT_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
     }
 }
 
@@ -653,33 +687,47 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     let quit_i = MenuItem::with_id(app, "quit", &strings.quit, true, quit_accelerator)?;
     let separator = || PredefinedMenuItem::separator(app);
 
-    let menu = if inputs.busy {
-        let cancel_i = MenuItem::with_id(app, "cancel", &strings.cancel, true, None::<&str>)?;
-        Menu::with_items(
-            app,
-            &[
-                &version_i,
-                &separator()?,
-                &cancel_i,
-                &separator()?,
-                &settings_i,
-                &separator()?,
-                &quit_i,
-            ],
-        )?
-    } else {
-        let menu = Menu::with_items(
-            app,
-            &[
-                &version_i,
-                &separator()?,
-                &settings_i,
-                &separator()?,
-                &quit_i,
-            ],
-        )?;
-        menu
-    };
+    // Under "Open Parrot": the last dictations, each copied when clicked.
+    let recent_items = inputs
+        .recent
+        .iter()
+        .map(|(id, line)| {
+            MenuItem::with_id(
+                app,
+                format!("{RECENT_PREFIX}{id}"),
+                line,
+                true,
+                None::<&str>,
+            )
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let recent_heading = (!recent_items.is_empty())
+        .then(|| MenuItem::with_id(app, "recent", &strings.recent, false, None::<&str>))
+        .transpose()?;
+
+    let cancel_i = inputs
+        .busy
+        .then(|| MenuItem::with_id(app, "cancel", &strings.cancel, true, None::<&str>))
+        .transpose()?;
+    let separators = (0..4)
+        .map(|_| separator())
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&version_i, &separators[0]];
+    if let Some(cancel_i) = &cancel_i {
+        items.push(cancel_i);
+        items.push(&separators[1]);
+    }
+    items.push(&settings_i);
+    if let Some(heading) = &recent_heading {
+        items.push(&separators[2]);
+        items.push(heading);
+        for item in &recent_items {
+            items.push(item);
+        }
+    }
+    items.push(&separators[3]);
+    items.push(&quit_i);
+    let menu = Menu::with_items(app, &items)?;
 
     // Both layouts start with [version, separator, ...]; slot the warnings in
     // right below the version line so they're the first actionable thing seen.
@@ -812,7 +860,7 @@ mod startup_tests {
 #[cfg(test)]
 mod tests {
     use super::{get_icon_path, load_tray_icon, AppTheme, MenuInputs, TrayDesired, TrayIconState};
-    use super::{split_frames, with_ink, Image};
+    use super::{short_line, split_frames, with_ink, Image};
 
     fn inputs(busy: bool) -> MenuInputs {
         MenuInputs {
@@ -820,8 +868,18 @@ mod tests {
             secure_input: false,
             notice: None,
             update: None,
+            recent: Vec::new(),
             locale: "en".to_string(),
         }
+    }
+
+    #[test]
+    fn a_recent_line_is_one_short_line() {
+        assert_eq!(short_line("Hello\n  world"), "Hello world");
+        let long = "Надо сегодня выпустить обновление Parrot и проверить всё как следует";
+        let line = short_line(long);
+        assert_eq!(line.chars().count(), 50);
+        assert!(line.ends_with('…'));
     }
 
     #[test]

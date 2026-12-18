@@ -5,9 +5,12 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Check, Copy, Trash2 } from "lucide-react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { Check, Copy, Folder, Pause, Play, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, events, type HistoryEntry } from "@/bindings";
+import { Dropdown } from "@/components/ui/Dropdown";
+import { useSettings } from "@/hooks/useSettings";
 import { notify } from "@/stores/noticeStore";
 import { formatDateTime } from "@/utils/dateFormat";
 
@@ -29,10 +32,137 @@ const IconButton: React.FC<{
   </button>
 );
 
-const Entry: React.FC<{ entry: HistoryEntry; onDelete: () => void }> = ({
-  entry,
-  onDelete,
+/** How long History keeps recordings: a number of them, or a time. */
+const COUNTS = [50, 100, 1000];
+const PERIODS = [
+  ["day_1", "day1"],
+  ["days_3", "days3"],
+  ["week_1", "week1"],
+  ["weeks_2", "weeks2"],
+  ["month_1", "month1"],
+  ["months_3", "months3"],
+  ["never", "forever"],
+] as const;
+
+const Keep: React.FC = () => {
+  const { t, i18n } = useTranslation();
+  const { getSetting, updateSetting } = useSettings();
+  const period = getSetting("recording_retention_period") ?? "preserve_limit";
+  const limit = getSetting("history_limit") ?? 1000;
+  const counts = COUNTS.includes(limit)
+    ? COUNTS
+    : [...COUNTS, limit].sort((a, b) => a - b);
+  const selected = period === "preserve_limit" ? `count:${limit}` : period;
+
+  const pick = async (value: string) => {
+    if (value.startsWith("count:")) {
+      await updateSetting("history_limit", Number(value.slice(6)));
+      await updateSetting("recording_retention_period", "preserve_limit");
+    } else {
+      await updateSetting(
+        "recording_retention_period",
+        value as (typeof PERIODS)[number][0],
+      );
+    }
+  };
+
+  return (
+    <div className="flex min-h-[32px] items-center justify-between gap-4 px-[14px] py-[6px]">
+      <span className="text-sm">{t("app.history.keep")}</span>
+      <Dropdown
+        selectedValue={selected}
+        onSelect={(value) => void pick(value)}
+        options={[
+          ...counts.map((n) => ({
+            value: `count:${n}`,
+            label: t("app.history.last", {
+              n: n.toLocaleString(i18n.language),
+            }),
+          })),
+          ...PERIODS.map(([value, key]) => ({
+            value,
+            label: t(`app.history.${key}`),
+          })),
+        ]}
+      />
+    </div>
+  );
+};
+
+const textButton =
+  "cursor-pointer rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
+
+/** What History keeps, where the recordings are, and deleting them all. */
+const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
+  count,
+  onDeleteAll,
 }) => {
+  const { t } = useTranslation();
+  const [asking, setAsking] = useState(false);
+
+  return (
+    <div className="mb-[14px] divide-y divide-line rounded-[10px] border border-line bg-card">
+      <Keep />
+      <div className="flex min-h-[40px] items-center justify-between gap-4 px-[14px] py-[6px]">
+        {asking ? (
+          <>
+            <span className="text-[13px]">
+              {count === null
+                ? t("app.history.deleteAllConfirmUnknown")
+                : t("app.history.deleteAllConfirm", { n: count })}
+            </span>
+            <span className="flex gap-4">
+              <button
+                type="button"
+                onClick={() => setAsking(false)}
+                className={`${textButton} text-ink-2 hover:text-text`}
+              >
+                {t("app.history.deleteAllNo")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAsking(false);
+                  onDeleteAll();
+                }}
+                className={`${textButton} text-red-600 hover:underline`}
+              >
+                {t("app.history.deleteAllYes")}
+              </button>
+            </span>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => void commands.openRecordingsFolder()}
+              className={`${textButton} flex items-center gap-[6px] text-logo-primary hover:underline`}
+            >
+              <Folder size={14} />
+              {t("app.history.showInFinder")}
+            </button>
+            {count !== 0 && (
+              <button
+                type="button"
+                onClick={() => setAsking(true)}
+                className={`${textButton} text-red-600 hover:underline`}
+              >
+                {t("app.history.deleteAll")}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const Entry: React.FC<{
+  entry: HistoryEntry;
+  playing: boolean;
+  onPlay: () => void;
+  onDelete: () => void;
+}> = ({ entry, playing, onPlay, onDelete }) => {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -75,6 +205,12 @@ const Entry: React.FC<{ entry: HistoryEntry; onDelete: () => void }> = ({
           {formatDateTime(String(entry.timestamp), i18n.language)}
         </span>
         <span className="-me-1.5 flex">
+          <IconButton
+            label={t(playing ? "app.history.pause" : "app.history.play")}
+            onClick={onPlay}
+          >
+            {playing ? <Pause size={15} /> : <Play size={15} />}
+          </IconButton>
           {text && (
             <IconButton
               label={t(copied ? "app.history.copied" : "app.history.copy")}
@@ -168,7 +304,55 @@ export const HistoryView: React.FC = () => {
     return () => observer.disconnect();
   }, [hasMore, lastId, load]);
 
+  // One recording plays at a time.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingId, setPlayingId] = useState<number | null>(null);
+
+  const stop = useCallback(() => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlayingId(null);
+  }, []);
+
+  useEffect(() => stop, [stop]);
+
+  const play = async (entry: HistoryEntry) => {
+    const wasPlaying = playingId === entry.id;
+    stop();
+    if (wasPlaying) return;
+    try {
+      const result = await commands.getAudioFilePath(entry.file_name);
+      if (result.status !== "ok") throw new Error(String(result.error));
+      const audio = new Audio(convertFileSrc(result.data));
+      audio.onended = () => {
+        if (audioRef.current === audio) stop();
+      };
+      audioRef.current = audio;
+      setPlayingId(entry.id);
+      await audio.play();
+    } catch (error) {
+      console.error("Failed to play the recording:", error);
+      stop();
+      notify({ title: t("app.history.playError") });
+    }
+  };
+
+  const removeAll = async () => {
+    stop();
+    setEntries([]);
+    setHasMore(false);
+    try {
+      const result = await commands.deleteAllHistory();
+      if (result.status !== "ok") throw new Error(String(result.error));
+    } catch (error) {
+      console.error("Failed to delete all entries:", error);
+      notify({ title: t("app.history.deleteAllError") });
+      void load(null);
+    }
+  };
+
   const remove = async (id: number) => {
+    if (playingId === id) stop();
     setEntries((prev) => prev && prev.filter((e) => e.id !== id));
     try {
       const result = await commands.deleteHistoryEntry(id);
@@ -181,20 +365,32 @@ export const HistoryView: React.FC = () => {
   };
 
   if (!entries) return null;
+  const header = (
+    <Header
+      count={hasMore ? null : entries.length}
+      onDeleteAll={() => void removeAll()}
+    />
+  );
   if (!entries.length)
     return (
-      <p className="py-[120px] text-center text-sm text-ink-2">
-        {t("app.history.empty")}
-      </p>
+      <>
+        {header}
+        <p className="py-[100px] text-center text-sm text-ink-2">
+          {t("app.history.empty")}
+        </p>
+      </>
     );
 
   return (
     <>
+      {header}
       <ul className="divide-y divide-line rounded-[10px] border border-line bg-card">
         {entries.map((entry) => (
           <Entry
             key={entry.id}
             entry={entry}
+            playing={playingId === entry.id}
+            onPlay={() => void play(entry)}
             onDelete={() => void remove(entry.id)}
           />
         ))}

@@ -430,6 +430,17 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "quit" => {
                 app.exit(0);
             }
+            id if id.starts_with(tray::RECENT_PREFIX) => {
+                let text = id[tray::RECENT_PREFIX.len()..]
+                    .parse::<i64>()
+                    .ok()
+                    .and_then(|id| app.state::<Arc<HistoryManager>>().entry_text(id));
+                if let Some(text) = text {
+                    if let Err(e) = clipboard::write_text_to_clipboard(app, &text) {
+                        log::error!("Failed to copy a recent dictation: {}", e);
+                    }
+                }
+            }
             _ => {}
         })
         .build(app_handle)
@@ -872,6 +883,8 @@ pub fn run(mut cli_args: CliArgs) {
             commands::history::cancel_history_entry_transcription,
             commands::history::transcribe_file,
             commands::history::update_history_limit,
+            commands::history::delete_all_history,
+            commands::history::get_history_stats,
             commands::history::update_recording_retention_period,
             helpers::clamshell::is_laptop,
             notices::get_active_notices,

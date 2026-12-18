@@ -188,6 +188,22 @@ impl TranscriptionJobManager {
 
     /// Stops the entry's job: a queued one is dropped, a running one stops
     /// before its next chunk.
+    /// Cancels every queued and running job.
+    pub fn cancel_all(&self) {
+        let ids: Vec<i64> = {
+            let jobs = self.lock();
+            jobs.retries
+                .iter()
+                .chain(jobs.files.iter())
+                .copied()
+                .chain(jobs.running.as_ref().map(|r| r.entry_id))
+                .collect()
+        };
+        for id in ids {
+            self.cancel(id);
+        }
+    }
+
     pub fn cancel(&self, entry_id: i64) {
         let (was_queued, idle) = {
             let mut jobs = self.lock();
@@ -337,7 +353,7 @@ impl TranscriptionJobManager {
         if cancelled.load(Ordering::Acquire) {
             return Ok(JobEnd::Cancelled);
         }
-        let post_process_failed = processed.post_process_failed;
+        let post_process_failed = processed.post_process_failed.is_some();
         hm.update_transcription(
             entry.id,
             text,

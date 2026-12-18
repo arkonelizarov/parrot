@@ -81,6 +81,14 @@ export const DictationView: React.FC = () => {
         ))}
         <AiKey />
       </div>
+      <div className="mb-[14px] rounded-[10px] border border-line bg-card">
+        <Shortcut
+          id="cancel"
+          title={t("app.shortcut.cancel")}
+          detail={t("app.shortcut.cancelDetail")}
+          optional
+        />
+      </div>
       <div className="divide-y divide-line rounded-[10px] border border-line bg-card">
         <Row label={t("app.microphone")}>
           <MicrophoneDropdown />

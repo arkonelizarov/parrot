@@ -211,7 +211,42 @@ enum PostProcessOutcome {
     Done(String),
     /// The user asked for it, but it couldn't run or produced nothing, so the
     /// transcript goes out as it is.
-    Failed,
+    Failed(AiFailure),
+}
+
+/// Why the AI didn't give back text, as far as the user can do something
+/// about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AiFailure {
+    /// The service turned the API key away.
+    KeyRejected,
+    /// The service couldn't be reached.
+    Offline,
+    Other,
+}
+
+impl AiFailure {
+    /// Tells it from the error `llm_client` returned.
+    fn of_error(error: &str) -> Self {
+        if error.contains("status 401") || error.contains("status 403") {
+            Self::KeyRejected
+        } else if error.contains("(kind: ")
+            && !error.contains("status")
+            && (error.contains("connect") || error.contains("timeout"))
+        {
+            Self::Offline
+        } else {
+            Self::Other
+        }
+    }
+
+    pub(crate) fn notice_code(self) -> NoticeCode {
+        match self {
+            Self::KeyRejected => NoticeCode::AiKeyRejected,
+            Self::Offline => NoticeCode::AiOffline,
+            Self::Other => NoticeCode::PostProcessFailed,
+        }
+    }
 }
 
 async fn post_process_transcription(
@@ -228,7 +263,7 @@ async fn post_process_transcription(
         Some(provider) => provider,
         None => {
             debug!("Post-processing enabled but no provider is selected");
-            return PostProcessOutcome::Failed;
+            return PostProcessOutcome::Failed(AiFailure::Other);
         }
     };
 
@@ -243,7 +278,7 @@ async fn post_process_transcription(
             "Post-processing skipped because provider '{}' has no model configured",
             provider.id
         );
-        return PostProcessOutcome::Failed;
+        return PostProcessOutcome::Failed(AiFailure::Other);
     }
 
     debug!(
@@ -270,7 +305,7 @@ async fn post_process_transcription(
                     debug!(
                         "Apple Intelligence selected but not currently available on this device"
                     );
-                    return PostProcessOutcome::Failed;
+                    return PostProcessOutcome::Failed(AiFailure::Other);
                 }
 
                 let token_limit = model.trim().parse::<i32>().unwrap_or(0);
@@ -282,7 +317,7 @@ async fn post_process_transcription(
                     Ok(result) => {
                         if result.trim().is_empty() {
                             debug!("Apple Intelligence returned an empty response");
-                            PostProcessOutcome::Failed
+                            PostProcessOutcome::Failed(AiFailure::Other)
                         } else {
                             let result = strip_invisible_chars(&result);
                             debug!(
@@ -294,7 +329,7 @@ async fn post_process_transcription(
                     }
                     Err(err) => {
                         error!("Apple Intelligence post-processing failed: {}", err);
-                        PostProcessOutcome::Failed
+                        PostProcessOutcome::Failed(AiFailure::Other)
                     }
                 };
             }
@@ -302,7 +337,7 @@ async fn post_process_transcription(
             #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
             {
                 debug!("Apple Intelligence provider selected on unsupported platform");
-                return PostProcessOutcome::Failed;
+                return PostProcessOutcome::Failed(AiFailure::Other);
             }
         }
 
@@ -361,7 +396,7 @@ async fn post_process_transcription(
             }
             Ok(None) => {
                 error!("LLM API response has no content");
-                return PostProcessOutcome::Failed;
+                return PostProcessOutcome::Failed(AiFailure::Other);
             }
             Err(e) => {
                 warn!(
@@ -394,7 +429,7 @@ async fn post_process_transcription(
         }
         Ok(None) => {
             error!("LLM API response has no content");
-            PostProcessOutcome::Failed
+            PostProcessOutcome::Failed(AiFailure::Other)
         }
         Err(e) => {
             error!(
@@ -402,7 +437,7 @@ async fn post_process_transcription(
                 provider.id,
                 e
             );
-            PostProcessOutcome::Failed
+            PostProcessOutcome::Failed(AiFailure::of_error(&e))
         }
     }
 }
@@ -411,8 +446,8 @@ pub(crate) struct ProcessedTranscription {
     pub final_text: String,
     pub post_processed_text: Option<String>,
     pub post_process_prompt: Option<String>,
-    /// `final_text` is the bare transcript because post-processing failed.
-    pub post_process_failed: bool,
+    /// Why `final_text` is the bare transcript, if post-processing failed.
+    pub post_process_failed: Option<AiFailure>,
 }
 
 pub(crate) async fn process_transcription_output(
@@ -424,7 +459,7 @@ pub(crate) async fn process_transcription_output(
     let mut final_text = transcription.to_string();
     let mut post_processed_text: Option<String> = None;
     let mut post_process_prompt: Option<String> = None;
-    let mut post_process_failed = false;
+    let mut post_process_failed = None;
 
     if let Some(rewrite) = rewrite {
         // A reply that's blank once cleaned is no better than none.
@@ -434,20 +469,22 @@ pub(crate) async fn process_transcription_output(
         )
         .await
         {
-            Ok(PostProcessOutcome::Done(text)) => non_blank_post_processed_text(text)
-                .map_or(PostProcessOutcome::Failed, PostProcessOutcome::Done),
+            Ok(PostProcessOutcome::Done(text)) => non_blank_post_processed_text(text).map_or(
+                PostProcessOutcome::Failed(AiFailure::Other),
+                PostProcessOutcome::Done,
+            ),
             Ok(outcome) => outcome,
             Err(_) => {
                 warn!(
                     "Post-processing timed out after {:?}; pasting the original transcription",
                     POST_PROCESS_TIMEOUT
                 );
-                PostProcessOutcome::Failed
+                PostProcessOutcome::Failed(AiFailure::Other)
             }
         };
         match outcome {
             PostProcessOutcome::Skipped => {}
-            PostProcessOutcome::Failed => post_process_failed = true,
+            PostProcessOutcome::Failed(failure) => post_process_failed = Some(failure),
             PostProcessOutcome::Done(processed_text) => {
                 post_processed_text = Some(processed_text.clone());
                 final_text = processed_text;
@@ -887,12 +924,13 @@ impl ShortcutAction for TranscribeAction {
                                                             NoticeSource::Dictation,
                                                         );
                                                     }
-                                                    let notice = post_process_failed.then(|| {
-                                                        Notice::new(
-                                                            NoticeCode::PostProcessFailed,
-                                                            NoticeSource::Dictation,
-                                                        )
-                                                    });
+                                                    let notice =
+                                                        post_process_failed.map(|failure| {
+                                                            Notice::new(
+                                                                failure.notice_code(),
+                                                                NoticeSource::Dictation,
+                                                            )
+                                                        });
                                                     (TranscriptionOutcome::Typed, notice)
                                                 }
                                                 Ok(utils::PasteOutcome::Blocked) => (
@@ -1072,7 +1110,7 @@ mod tests {
     use super::{
         complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
         post_process_transcription, should_use_streaming_overlay, strip_invisible_chars,
-        strip_think_block, PostProcessOutcome, Rewrite,
+        strip_think_block, AiFailure, PostProcessOutcome, Rewrite,
     };
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1102,6 +1140,10 @@ mod tests {
 
     /// Answers one chat completion request with `body`, and returns its URL.
     fn serve_once(body: &'static str) -> String {
+        serve_once_with("200 OK", body)
+    }
+
+    fn serve_once_with(status: &'static str, body: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         thread::spawn(move || {
@@ -1109,7 +1151,7 @@ mod tests {
             let mut request = [0; 8192];
             let _ = stream.read(&mut request);
             let response = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),
                 body
             );
@@ -1138,7 +1180,26 @@ mod tests {
         settings.post_process_models.clear();
         assert_eq!(
             run_post_process(&settings, "hello"),
-            PostProcessOutcome::Failed
+            PostProcessOutcome::Failed(AiFailure::Other)
+        );
+    }
+
+    #[test]
+    fn a_rejected_key_and_no_connection_are_told_apart() {
+        let url = serve_once_with("401 Unauthorized", r#"{"error":"invalid key"}"#);
+        assert_eq!(
+            run_post_process(&post_process_settings(&url), "hello"),
+            PostProcessOutcome::Failed(AiFailure::KeyRejected)
+        );
+        // Nothing listens on port 1.
+        assert_eq!(
+            run_post_process(&post_process_settings("http://127.0.0.1:1"), "hello"),
+            PostProcessOutcome::Failed(AiFailure::Offline)
+        );
+        let url = serve_once_with("500 Internal Server Error", "oops");
+        assert_eq!(
+            run_post_process(&post_process_settings(&url), "hello"),
+            PostProcessOutcome::Failed(AiFailure::Other)
         );
     }
 
@@ -1156,7 +1217,7 @@ mod tests {
         let url = serve_once(r#"{"choices":[]}"#);
         assert_eq!(
             run_post_process(&post_process_settings(&url), "hello"),
-            PostProcessOutcome::Failed
+            PostProcessOutcome::Failed(AiFailure::Other)
         );
     }
 

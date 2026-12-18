@@ -50,6 +50,13 @@ pub struct PaginatedHistory {
     pub has_more: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Type)]
+pub struct HistoryStats {
+    pub count: u32,
+    /// The size of the recordings folder.
+    pub bytes: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
 #[serde(tag = "action")]
 pub enum HistoryUpdatePayload {
@@ -368,6 +375,7 @@ impl HistoryManager {
 
         debug!("Saved history entry with id {}", entry.id);
 
+        crate::tray::update_tray_menu(&self.app_handle);
         // Emit typed event for real-time frontend updates
         if let Err(e) = (HistoryUpdatePayload::Added {
             entry: entry.clone(),
@@ -420,6 +428,7 @@ impl HistoryManager {
         )?;
 
         debug!("Updated transcription for history entry {}", id);
+        crate::tray::update_tray_menu(&self.app_handle);
 
         if let Err(e) = (HistoryUpdatePayload::Updated {
             entry: entry.clone(),
@@ -435,7 +444,7 @@ impl HistoryManager {
     pub fn cleanup_old_entries(&self) -> Result<()> {
         let retention_period = crate::settings::get_recording_retention_period(&self.app_handle);
 
-        match retention_period {
+        let result = match retention_period {
             crate::settings::RecordingRetentionPeriod::Never => {
                 // Don't delete anything
                 Ok(())
@@ -449,7 +458,75 @@ impl HistoryManager {
                 // Use time-based logic
                 self.cleanup_by_time(retention_period)
             }
-        }
+        };
+        crate::tray::update_tray_menu(&self.app_handle);
+        result
+    }
+
+    /// The newest texts with something in them, for the tray menu: the AI's
+    /// version where there is one.
+    pub fn recent_texts(&self, count: usize) -> Vec<(i64, String)> {
+        let read = || -> Result<Vec<(i64, String)>> {
+            let conn = self.get_connection()?;
+            let mut stmt = conn.prepare(
+                "SELECT id, transcription_text, post_processed_text FROM transcription_history
+                 ORDER BY timestamp DESC, id DESC LIMIT 20",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let plain: String = row.get(1)?;
+                let processed: Option<String> = row.get(2)?;
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    processed.filter(|t| !t.trim().is_empty()).unwrap_or(plain),
+                ))
+            })?;
+            Ok(rows
+                .filter_map(|row| row.ok())
+                .filter(|(_, text)| !text.trim().is_empty())
+                .take(count)
+                .collect())
+        };
+        read().unwrap_or_else(|e| {
+            error!("Failed to read recent history for the tray: {}", e);
+            Vec::new()
+        })
+    }
+
+    /// How many entries there are, and how much room their recordings take.
+    pub fn stats(&self) -> Result<HistoryStats> {
+        let conn = self.get_connection()?;
+        let count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM transcription_history", [], |row| {
+                row.get(0)
+            })?;
+        let bytes = fs::read_dir(&self.recordings_dir)
+            .map(|dir| {
+                dir.filter_map(|entry| entry.ok()?.metadata().ok())
+                    .filter(|meta| meta.is_file())
+                    .map(|meta| meta.len())
+                    .sum::<u64>()
+            })
+            .unwrap_or(0);
+        Ok(HistoryStats {
+            count: count.max(0) as u32,
+            bytes: bytes as f64,
+        })
+    }
+
+    /// The text an entry put out: the AI's version where there is one.
+    pub fn entry_text(&self, id: i64) -> Option<String> {
+        let conn = self.get_connection().ok()?;
+        conn.query_row(
+            "SELECT transcription_text, post_processed_text FROM transcription_history WHERE id = ?1",
+            params![id],
+            |row| {
+                let plain: String = row.get(0)?;
+                let processed: Option<String> = row.get(1)?;
+                Ok(processed.filter(|t| !t.trim().is_empty()).unwrap_or(plain))
+            },
+        )
+        .ok()
+        .filter(|text| !text.trim().is_empty())
     }
 
     fn delete_entries_and_files(&self, entries: &[(i64, String)]) -> Result<usize> {
@@ -520,12 +597,10 @@ impl HistoryManager {
 
         // Calculate cutoff timestamp (current time minus retention period)
         let now = Utc::now().timestamp();
-        let cutoff_timestamp = match retention_period {
-            crate::settings::RecordingRetentionPeriod::Days3 => now - (3 * 24 * 60 * 60), // 3 days in seconds
-            crate::settings::RecordingRetentionPeriod::Weeks2 => now - (2 * 7 * 24 * 60 * 60), // 2 weeks in seconds
-            crate::settings::RecordingRetentionPeriod::Months3 => now - (3 * 30 * 24 * 60 * 60), // 3 months in seconds (approximate)
-            _ => unreachable!("Should not reach here"),
+        let Some(kept_for) = retention_period.duration_secs() else {
+            return Ok(());
         };
+        let cutoff_timestamp = now - kept_for;
 
         // Unsaved dictations older than the cutoff; transcribed files are only
         // ever deleted explicitly.
@@ -691,12 +766,34 @@ impl HistoryManager {
 
         debug!("Deleted history entry with id: {}", id);
 
+        crate::tray::update_tray_menu(&self.app_handle);
         // Emit history updated event
         if let Err(e) = (HistoryUpdatePayload::Deleted { id }).emit(&self.app_handle) {
             error!("Failed to emit history-updated event: {}", e);
         }
 
         Ok(())
+    }
+
+    /// Deletes every entry and its recording.
+    pub fn delete_all(&self) -> Result<usize> {
+        let conn = self.get_connection()?;
+        let mut stmt = conn.prepare("SELECT id, file_name FROM transcription_history")?;
+        let entries = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        self.delete_entries_and_files(&entries)?;
+        for (id, _) in &entries {
+            if let Err(e) = (HistoryUpdatePayload::Deleted { id: *id }).emit(&self.app_handle) {
+                error!("Failed to emit history-updated event: {}", e);
+            }
+        }
+        debug!("Deleted all {} history entries", entries.len());
+        crate::tray::update_tray_menu(&self.app_handle);
+        Ok(entries.len())
     }
 
     fn format_timestamp_title(&self, timestamp: i64) -> String {

@@ -15,6 +15,8 @@ interface ShortcutProps {
   off?: boolean;
   /** Opens the prompt the AI gets. */
   onEditPrompt?: () => void;
+  /** Off until the user picks keys for it, and can be turned off again. */
+  optional?: boolean;
 }
 
 /** One way to dictate and its shortcut. Press the keys to change them. */
@@ -24,17 +26,22 @@ export const Shortcut: React.FC<ShortcutProps> = ({
   detail,
   off = false,
   onEditPrompt,
+  optional = false,
 }) => {
   const { t } = useTranslation();
   const osType = useOsType();
-  const { getSetting } = useSettings();
+  const { getSetting, updateBinding } = useSettings();
   const ref = useRef<HTMLDivElement>(null);
+  // An optional shortcut may well be Esc, so only clicking away stops.
   const { capturing, partial, start, cancel } = useShortcutCapture(id, osType, {
-    escapeCancels: true,
+    escapeCancels: !optional,
   });
   usePressAway(capturing, ref, cancel);
 
   const binding = getSetting("bindings")?.[id]?.current_binding ?? "";
+  const unset = optional && binding.trim() === "";
+  const link =
+    "cursor-pointer rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
   return (
     <div
@@ -45,7 +52,22 @@ export const Shortcut: React.FC<ShortcutProps> = ({
           {capturing ? t("app.shortcut.pressKeys") : title}
         </h2>
         <p className="mt-[1px] text-xs leading-[1.4] text-ink-2">
-          {capturing ? t("app.shortcut.escape") : detail}
+          {capturing
+            ? t(optional ? "app.shortcut.clickAway" : "app.shortcut.escape")
+            : detail}
+          {optional && !unset && !capturing && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => void updateBinding(id, "")}
+                aria-label={`${t("app.shortcut.turnOff")}: ${title}`}
+                className={link}
+              >
+                {t("app.shortcut.turnOff")}
+              </button>
+            </>
+          )}
           {onEditPrompt && !off && !capturing && (
             <>
               {" "}
@@ -53,7 +75,7 @@ export const Shortcut: React.FC<ShortcutProps> = ({
                 type="button"
                 onClick={onEditPrompt}
                 aria-label={`${t("app.prompt.edit")}: ${title}`}
-                className="cursor-pointer rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+                className={link}
               >
                 {t("app.prompt.edit")}
               </button>
@@ -64,6 +86,15 @@ export const Shortcut: React.FC<ShortcutProps> = ({
       <div ref={ref} className="flex h-[34px] shrink-0 items-center">
         {capturing ? (
           <CapturedKeys partial={partial} osType={osType} />
+        ) : unset ? (
+          <button
+            type="button"
+            onClick={start}
+            aria-label={`${t("app.shortcut.set")}: ${title}`}
+            className={`text-sm ${link}`}
+          >
+            {t("app.shortcut.set")}
+          </button>
         ) : (
           <button
             type="button"

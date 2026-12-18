@@ -119,6 +119,11 @@ fn reconcile_cancel_shortcut(app: &AppHandle) {
             return;
         };
 
+        // Off unless the user picked a key for it.
+        if requested && cancel_binding.current_binding.trim().is_empty() {
+            return;
+        }
+
         if requested {
             match register_shortcut(app, cancel_binding) {
                 Ok(()) => *registered = true,
@@ -171,8 +176,9 @@ pub fn change_binding(
     id: String,
     binding: String,
 ) -> Result<BindingResponse, String> {
-    // Reject empty bindings — every shortcut should have a value
-    if binding.trim().is_empty() {
+    // Reject empty bindings — every shortcut but cancel should have a value;
+    // an empty cancel is how it's turned off.
+    if binding.trim().is_empty() && id != "cancel" {
         return Err("Binding cannot be empty".to_string());
     }
 

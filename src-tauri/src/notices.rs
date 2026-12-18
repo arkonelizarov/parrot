@@ -50,6 +50,8 @@ pub enum NoticeCode {
     ModelLoadFailed,
     NoModelSelected,
     PostProcessFailed,
+    AiKeyRejected,
+    AiOffline,
     FileTranscriptionFailed,
     FilePostProcessFailed,
     UpdateFailed,
@@ -69,7 +71,10 @@ impl NoticeCode {
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed
             | Self::UpdateFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed
+            | Self::AiKeyRejected
+            | Self::AiOffline
+            | Self::FilePostProcessFailed => NoticeLevel::Warning,
         }
     }
 
@@ -86,6 +91,8 @@ impl NoticeCode {
             Self::ModelLoadFailed => &strings.model_load_failed_title,
             Self::NoModelSelected => &strings.no_model_selected_title,
             Self::PostProcessFailed => &strings.post_process_failed_title,
+            Self::AiKeyRejected => &strings.ai_key_rejected_title,
+            Self::AiOffline => &strings.ai_offline_title,
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::UpdateFailed => &strings.update_failed_title,

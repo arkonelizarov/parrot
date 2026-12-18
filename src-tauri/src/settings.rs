@@ -225,9 +225,28 @@ pub enum AutoSubmitKey {
 pub enum RecordingRetentionPeriod {
     Never,
     PreserveLimit,
+    Day1,
     Days3,
+    Week1,
     Weeks2,
+    Month1,
     Months3,
+}
+
+impl RecordingRetentionPeriod {
+    /// How long a recording is kept, for the ones that go by time.
+    pub fn duration_secs(self) -> Option<i64> {
+        const DAY: i64 = 24 * 60 * 60;
+        match self {
+            Self::Never | Self::PreserveLimit => None,
+            Self::Day1 => Some(DAY),
+            Self::Days3 => Some(3 * DAY),
+            Self::Week1 => Some(7 * DAY),
+            Self::Weeks2 => Some(14 * DAY),
+            Self::Month1 => Some(30 * DAY),
+            Self::Months3 => Some(90 * DAY),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
@@ -589,7 +608,7 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 6;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 7;
 
 /// The languages Parrot hears, always both at once. There is no picker.
 const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
@@ -713,7 +732,7 @@ fn default_auto_submit() -> bool {
 }
 
 fn default_history_limit() -> usize {
-    5
+    1000
 }
 
 fn default_recording_retention_period() -> RecordingRetentionPeriod {
@@ -1038,8 +1057,9 @@ pub fn get_default_settings() -> AppSettings {
             id: "cancel".to_string(),
             name: "Cancel".to_string(),
             description: "Cancels the current recording.".to_string(),
-            default_binding: "escape".to_string(),
-            current_binding: "escape".to_string(),
+            // Off: a key taken while recording is a key other apps lose.
+            default_binding: String::new(),
+            current_binding: String::new(),
         },
     );
 
@@ -1393,6 +1413,25 @@ fn apply_settings_migrations(
     if stored_schema_version < 6 {
         // The model leaves memory sooner.
         settings.model_unload_timeout = ModelUnloadTimeout::default();
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+
+    if stored_schema_version < 7 {
+        // Cancelling is off by default now: Escape while recording kept it
+        // from the app being typed in. Someone who picked another key keeps it.
+        if let Some(cancel) = settings.bindings.get_mut("cancel") {
+            cancel.default_binding = String::new();
+            if cancel.current_binding == "escape" {
+                cancel.current_binding = String::new();
+            }
+        }
+        // History keeps the last 1,000 by default now.
+        if settings.recording_retention_period == RecordingRetentionPeriod::PreserveLimit
+            && settings.history_limit < default_history_limit()
+        {
+            settings.history_limit = default_history_limit();
+        }
         settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
         updated = true;
     }

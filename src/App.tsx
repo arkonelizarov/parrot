@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import "./App.css";
 import { commands } from "@/bindings";
 import { DictationView } from "@/components/dictation/DictationView";
+import { HistoryStats } from "@/components/footer/HistoryStats";
 import NoticeChip from "@/components/footer/NoticeChip";
 import { UpdateButton } from "@/components/footer/UpdateButton";
 import { HistoryView } from "@/components/history/HistoryView";
@@ -56,7 +57,7 @@ const MainWindow: React.FC = () => {
         {view === "dictation" ? <DictationView /> : <HistoryView />}
       </main>
       <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-3">
-        <span>{t("app.private")}</span>
+        <HistoryStats />
         <div className="flex items-center gap-3">
           <NoticeChip />
           <UpdateButton />
