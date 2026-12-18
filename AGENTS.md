@@ -69,6 +69,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `shortcut.rs` - Global keyboard shortcut handling
 - `settings.rs` - Application settings management
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
+- `renamed.rs` - Takes over what Parrot kept as `co.superdone.say`, up to 0.3.1
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
 - `updates.rs` - Checks GitHub for a newer Parrot and installs it by itself while nobody is using the app

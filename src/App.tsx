@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { commands } from "@/bindings";
@@ -13,9 +14,35 @@ import SecureInputWarning from "@/components/SecureInputWarning";
 import { SetupScreen } from "@/components/setup/SetupScreen";
 import { usePermissions } from "@/components/setup/usePermissions";
 import { Segmented } from "@/components/ui/Segmented";
+import { notify } from "@/stores/noticeStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 
 type View = "dictation" | "history";
+
+/** After Parrot's change of name: says what couldn't be taken over. */
+const finishRename = async (t: TFunction) => {
+  const result = await commands.finishRename();
+  if (result.status !== "ok") {
+    console.error("Failed to finish the rename:", result.error);
+    return;
+  }
+  if (result.data.auto_launch)
+    notify({
+      title: t("app.setup.renamedAutoLaunch"),
+      detail: t("app.setup.renamedAutoLaunchDetail"),
+      level: "warning",
+      key: "renamed-auto-launch",
+    });
+  if (result.data.ai_key) {
+    await useSettingsStore.getState().refreshSettings();
+    notify({
+      title: t("app.setup.renamedAiKey"),
+      detail: t("app.setup.renamedAiKeyDetail"),
+      level: "warning",
+      key: "renamed-ai-key",
+    });
+  }
+};
 
 /** The whole window: how to dictate and a few settings, or what was dictated. */
 const MainWindow: React.FC = () => {
@@ -39,7 +66,8 @@ const MainWindow: React.FC = () => {
       commands.initializeShortcuts(),
     ]).catch((e) => console.warn("Failed to initialize:", e));
     void useSettingsStore.getState().refreshAudioDevices();
-  }, []);
+    void finishRename(t);
+  }, [t]);
 
   return (
     <div className="flex h-screen cursor-default select-none flex-col">

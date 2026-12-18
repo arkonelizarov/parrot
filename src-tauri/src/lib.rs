@@ -24,6 +24,7 @@ mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod renamed;
 mod rewrite;
 mod secrets;
 mod secure_input;
@@ -469,6 +470,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     secrets::move_keys_to_keychain(app_handle);
     updates::watch(app_handle);
 
+    renamed::settle_auto_launch(app_handle);
     // Apply the autostart preference (SMAppService login item on macOS 13+,
     // tauri-plugin-autostart elsewhere)
     autostart::apply_autostart(
@@ -739,7 +741,6 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(mut cli_args: CliArgs) {
-    updates::adjust_args_after_update(&mut cli_args);
     // Avoid ggml-metal residency-set teardown assertions when a native engine
     // outlives the Tauri shutdown sequence (#1902). This must happen before
     // transcribe-cpp initializes its Metal device. Advanced users can restore
@@ -760,6 +761,9 @@ pub fn run(mut cli_args: CliArgs) {
 
     // Detect portable mode before anything else
     portable::init();
+    #[cfg(target_os = "macos")]
+    renamed::take_over();
+    updates::adjust_args_after_update(&mut cli_args);
 
     // Parse console logging directives from RUST_LOG, falling back to info-level logging
     // when the variable is unset
@@ -795,6 +799,8 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_clipboard_handling_setting,
             shortcut::change_auto_submit_setting,
             shortcut::change_auto_submit_key_setting,
+            renamed::is_just_renamed,
+            renamed::finish_rename,
             rewrite::set_ai_key,
             rewrite::get_ai_prompt,
             rewrite::set_ai_prompt,

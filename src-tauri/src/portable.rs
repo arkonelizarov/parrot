@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 use tauri::Manager;
 
 static PORTABLE_DATA_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+/// See [`use_data_dir`].
+static OTHER_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static PREVIOUS_HF_HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// Detect portable mode by looking for a `portable` marker file next to the exe.
@@ -77,7 +79,16 @@ pub fn is_portable() -> bool {
 /// Get the portable data dir (if active). Does not require an AppHandle.
 /// Returns `None` when not in portable mode.
 pub fn data_dir() -> Option<&'static PathBuf> {
-    PORTABLE_DATA_DIR.get().and_then(|v| v.as_ref())
+    PORTABLE_DATA_DIR
+        .get()
+        .and_then(|v| v.as_ref())
+        .or(OTHER_DATA_DIR.get())
+}
+
+/// Keeps the data in `dir` for this run, without the rest of portable mode.
+#[cfg(target_os = "macos")]
+pub fn use_data_dir(dir: PathBuf) {
+    let _ = OTHER_DATA_DIR.set(dir);
 }
 
 /// Portable-aware replacement for `app.path().app_data_dir()`.

@@ -239,6 +239,24 @@ async setAiKey(apiKey: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Whether Parrot needs its permissions again because of its new name.
+ */
+async isJustRenamed() : Promise<boolean> {
+    return await TAURI_INVOKE("is_just_renamed");
+},
+/**
+ * Finishes the move once the user is there, because macOS may ask them for the
+ * password of the Mac before it hands over the AI key.
+ */
+async finishRename() : Promise<Result<AfterRename, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("finish_rename") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getAiPrompt(bindingId: string) : Promise<Result<AiPrompt, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_ai_prompt", { bindingId }) };
@@ -1412,6 +1430,10 @@ export type Notice = { code: NoticeCode; level: NoticeLevel; source: NoticeSourc
  * What only Rust knows, such as a model name or a raw error.
  */
 detail: string | null }
+/**
+ * What the user has to do again.
+ */
+export type AfterRename = { auto_launch: boolean; ai_key: boolean }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */

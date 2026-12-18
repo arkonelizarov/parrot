@@ -19,7 +19,7 @@ use tauri_specta::Event;
 use tokio::sync::Notify;
 
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-use crate::{autostart, cli::CliArgs, settings, tray};
+use crate::{cli::CliArgs, settings, tray};
 
 /// Leaves the start to loading the model and the shortcuts.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
@@ -125,6 +125,18 @@ fn change(app: &AppHandle, update: impl FnOnce(&mut UpdateStatus)) -> bool {
     }
     tray::update_tray_menu(app);
     true
+}
+
+/// Whether an older Parrot replaced itself with this one and started it.
+#[cfg(target_os = "macos")]
+pub fn was_just_updated() -> bool {
+    std::env::var_os(UPDATED_TO).is_some()
+}
+
+/// Whether it did so without a window.
+#[cfg(target_os = "macos")]
+pub fn was_updated_hidden() -> bool {
+    std::env::var_os(UPDATED_HIDDEN).is_some()
 }
 
 /// Parrot starts again with the arguments it had. After an update it must not open
@@ -272,7 +284,7 @@ fn needs_move() -> bool {
 
 /// Parrot.app for Parrot.app/Contents/MacOS/Parrot
 #[cfg(target_os = "macos")]
-fn bundle_of(binary: &Path) -> Option<&Path> {
+pub fn bundle_of(binary: &Path) -> Option<&Path> {
     let bundle = binary.ancestors().nth(3)?;
     bundle
         .extension()
@@ -482,14 +494,7 @@ enum Start {
     ByClick,
 }
 
-/// An update that passed `verify`.
-struct Checked {
-    bytes: Vec<u8>,
-    /// It has another bundle identifier, so macOS takes it for another app.
-    renamed: bool,
-}
-
-async fn download(update: &Update) -> tauri_plugin_updater::Result<Checked> {
+async fn download(update: &Update) -> tauri_plugin_updater::Result<Vec<u8>> {
     let too_big = Notify::new();
     let mut size = 0;
     let download = update.download(
@@ -507,28 +512,17 @@ async fn download(update: &Update) -> tauri_plugin_updater::Result<Checked> {
 }
 
 /// Returns what it was given, once macOS has confirmed it.
-async fn verified(update: &Update, bytes: Vec<u8>) -> tauri_plugin_updater::Result<Checked> {
+async fn verified(update: &Update, bytes: Vec<u8>) -> tauri_plugin_updater::Result<Vec<u8>> {
     #[cfg(target_os = "macos")]
-    let checked = {
+    let bytes = {
         let version = update.version.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            verify(&bytes, &version).map(|identifier| Checked {
-                bytes,
-                renamed: identifier != IDENTIFIER,
-            })
-        })
-        .await
-        .map_err(std::io::Error::other)??
+        tauri::async_runtime::spawn_blocking(move || verify(&bytes, &version).map(|()| bytes))
+            .await
+            .map_err(std::io::Error::other)??
     };
     #[cfg(not(target_os = "macos"))]
-    let checked = {
-        let _ = update;
-        Checked {
-            bytes,
-            renamed: false,
-        }
-    };
-    Ok(checked)
+    let _ = update;
+    Ok(bytes)
 }
 
 /// Drops `download` as soon as it says that it got too much.
@@ -570,13 +564,7 @@ async fn wait_for_restart(app: &AppHandle, start: Start) -> bool {
 /// What macOS must confirm about an update: it's Parrot, from its developer, and
 /// Apple has checked it.
 #[cfg(target_os = "macos")]
-const IDENTIFIER: &str = "co.superdone.say";
-
-/// Parrot was called Say, and its identifier still says so. A later version will
-/// have the second one, which only a Parrot that knows it can update to.
-#[cfg(target_os = "macos")]
-const REQUIREMENT: &str = "=(identifier \"co.superdone.say\" or \
-    identifier \"co.superdone.parrot\") and anchor apple generic \
+const REQUIREMENT: &str = "=identifier \"co.superdone.parrot\" and anchor apple generic \
     and certificate leaf[subject.OU] = \"6HY86HTCHT\" and notarized";
 
 /// The updater's own signature covers the archive, but not which version it is:
@@ -584,7 +572,7 @@ const REQUIREMENT: &str = "=(identifier \"co.superdone.say\" or \
 /// an old Parrot as a new one. The app is unpacked aside, so a wrong one never
 /// touches the installed copy.
 #[cfg(target_os = "macos")]
-fn verify(archive: &[u8], version: &str) -> std::io::Result<String> {
+fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -613,7 +601,7 @@ fn verify(archive: &[u8], version: &str) -> std::io::Result<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<String> {
+fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<()> {
     use std::process::Command;
 
     let signature = Command::new("/usr/bin/codesign")
@@ -628,28 +616,24 @@ fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<S
         )));
     }
     // Part of what the signature covers.
-    let plist = |key: &str| -> std::io::Result<String> {
-        let value = Command::new("/usr/libexec/PlistBuddy")
-            .arg("-c")
-            .arg(format!("Print :{key}"))
-            .arg(app.join("Contents/Info.plist"))
-            .output()?;
-        Ok(String::from_utf8_lossy(&value.stdout).trim().to_string())
-    };
-    let found = plist("CFBundleShortVersionString")?;
+    let plist = Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", "Print :CFBundleShortVersionString"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()?;
+    let found = String::from_utf8_lossy(&plist.stdout).trim().to_string();
     if found != version {
         return Err(std::io::Error::other(format!(
             "the update is Parrot {found}, not {version}"
         )));
     }
-    plist("CFBundleIdentifier")
+    Ok(())
 }
 
 /// Only returns if it fails, or if Auto-update was turned off before it could go in.
 async fn replace_and_restart(
     app: &AppHandle,
     update: &Update,
-    mut checked: Checked,
+    mut bytes: Vec<u8>,
     start: Start,
 ) -> tauri_plugin_updater::Result<()> {
     loop {
@@ -657,22 +641,13 @@ async fn replace_and_restart(
             return Ok(());
         }
         // Once more, because the wait may have been long.
-        checked = verified(update, checked.bytes).await?;
+        bytes = verified(update, bytes).await?;
         // That takes a moment, in which a dictation could start.
         if may_restart(app, start) && (start == Start::ByClick || auto_update_is_on(app)) {
             break;
         }
     }
-    // Only this app can take its login item back, the renamed one adds its own.
-    let login_item = checked
-        .renamed
-        .then(|| autostart::hand_over_login_item(app));
-    if let Err(e) = update.install(checked.bytes) {
-        if let Some(enabled) = login_item {
-            autostart::take_back_login_item(app, enabled);
-        }
-        return Err(e);
-    }
+    update.install(bytes)?;
     // The new one is in place, so only a dictation can still hold it up.
     while tray::dictation_in_progress(app) {
         tokio::time::sleep(WAIT_STEP).await;
@@ -702,6 +677,8 @@ pub fn install_update(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const IDENTIFIER: &str = "co.superdone.parrot";
 
     /// An app signed without a developer, as anyone can make one.
     #[cfg(target_os = "macos")]
@@ -736,9 +713,9 @@ mod tests {
     fn takes_only_the_version_it_was_promised() {
         let folder = tempfile::tempdir().unwrap();
         let app = signed_app(folder.path(), "0.1.9", IDENTIFIER);
-        let parrot = "=identifier \"co.superdone.say\"";
+        let parrot = "=identifier \"co.superdone.parrot\"";
 
-        assert_eq!(verify_app(&app, "0.1.9", parrot).unwrap(), IDENTIFIER);
+        verify_app(&app, "0.1.9", parrot).unwrap();
         let old = verify_app(&app, "0.3.0", parrot).unwrap_err().to_string();
         assert!(old.contains("is Parrot 0.1.9, not 0.3.0"), "{old}");
 
@@ -748,20 +725,18 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn takes_an_update_under_either_of_its_two_identifiers() {
+    fn takes_an_update_only_under_its_own_identifier() {
         // The test apps have no developer, so only the part about the identifier.
-        let (names, developer) = REQUIREMENT.split_once(" and ").unwrap();
+        let (name, developer) = REQUIREMENT.split_once(" and ").unwrap();
         assert!(developer.starts_with("anchor apple generic"), "{developer}");
         for (identifier, good) in [
             (IDENTIFIER, true),
-            ("co.superdone.parrot", true),
+            ("co.superdone.say", false),
             ("co.superdone.parrot2", false),
-            ("com.example.parrot", false),
         ] {
             let folder = tempfile::tempdir().unwrap();
             let app = signed_app(folder.path(), "0.4.0", identifier);
-            let found = verify_app(&app, "0.4.0", names).ok();
-            assert_eq!(found.as_deref(), good.then_some(identifier));
+            assert_eq!(verify_app(&app, "0.4.0", name).is_ok(), good);
             assert!(verify_app(&app, "0.4.0", REQUIREMENT).is_err());
         }
     }
