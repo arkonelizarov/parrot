@@ -6,7 +6,7 @@
 
 **The dictation app that lets you swear at Claude without limits. For the Mac, in Russian and English.**
 
-Press a shortcut, talk, and the text appears where your cursor is.
+Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk, and the text appears where your cursor is. Speech is recognized on the Mac itself.
 
 ### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip)
 
@@ -54,6 +54,18 @@ Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, qu
 - `~/Library/Application Support/co.superdone.say`: your settings, texts and recordings
 - `~/.cache/huggingface/hub/models--handy-computer--…`: the speech models
 - `co.superdone.say` in `~/Library/Logs`, `~/Library/Caches` and `~/Library/WebKit`
+
+## Questions
+
+**Is it only for Claude?** No. The text appears wherever your cursor is: in ChatGPT, in an email, in a chat.
+
+**Does it work offline?** Dictation does, once the speech model is downloaded. The two AI shortcuts need the internet.
+
+**Which languages does it understand?** Russian and English, mixed as you like.
+
+**What does it cost?** Parrot is free. The two AI shortcuts use your own API key, and that AI service may charge you.
+
+**Will it run on my Mac?** Yes, if it has Apple silicon and macOS 14 or later.
 
 ---
 
