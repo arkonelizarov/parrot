@@ -1,5 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import "./RecordingOverlay.css";
 import { commands, events } from "@/bindings";
@@ -44,17 +50,48 @@ const OVERLAY_FADE_MS = 300;
 // 13px padding on each side, the 16px badge and its 7px gap.
 const NOTICE_PILL_CHROME = 49;
 
+const barScale = (level = 0) =>
+  Math.min(18, 4 + Math.pow(level, 0.7) * 14) / 18;
+
 /**
- * Sets the bars straight on the page: levels arrive 30 times a second, too often
+ * Moves the bars straight on the page: levels arrive 30 times a second, too often
  * to render the overlay for each one, or to lay it out again for new heights.
+ * Glides to each level frame by frame and stops when it's there. A CSS transition
+ * would look the same, but WebKit keeps some memory for every one that starts.
  */
-const drawLevels = (wave: HTMLDivElement | null, levels: number[]) => {
-  if (!wave) return;
-  Array.from(wave.children).forEach((bar, i) => {
-    const height = Math.min(18, 4 + Math.pow(levels[i] ?? 0, 0.7) * 14);
-    (bar as HTMLElement).style.transform =
-      `scaleY(${(height / 18).toFixed(2)})`;
-  });
+const useWave = () => {
+  const waveRef = useRef<HTMLDivElement>(null);
+  const targets = useRef<number[]>(Array(WAVE_BARS).fill(barScale()));
+  const shown = useRef<number[]>([...targets.current]);
+  const frame = useRef(0);
+
+  const step = useCallback(() => {
+    frame.current = 0;
+    const bars = waveRef.current?.children;
+    let moving = false;
+    shown.current = shown.current.map((at, i) => {
+      const left = targets.current[i] - at;
+      const settled = Math.abs(left) < 0.01;
+      moving ||= !settled;
+      return settled ? targets.current[i] : at + left * 0.35;
+    });
+    if (!bars) return;
+    shown.current.forEach((scale, i) => {
+      (bars[i] as HTMLElement).style.transform = `scaleY(${scale.toFixed(2)})`;
+    });
+    if (moving) frame.current = requestAnimationFrame(step);
+  }, []);
+
+  const drawLevels = useCallback(
+    (levels: number[]) => {
+      targets.current = targets.current.map((_, i) => barScale(levels[i]));
+      frame.current ||= requestAnimationFrame(step);
+    },
+    [step],
+  );
+
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  return { waveRef, drawLevels };
 };
 
 const RecordingOverlay: React.FC = () => {
@@ -98,7 +135,7 @@ const RecordingOverlay: React.FC = () => {
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   const smoothedLevelsRef = useRef<number[]>(Array(16).fill(0));
-  const waveRef = useRef<HTMLDivElement>(null);
+  const { waveRef, drawLevels } = useWave();
   // Live-text scroll-back: the text region "sticks" to the newest line while the
   // user is at the bottom; if they scroll up to read history, auto-follow pauses
   // until they scroll back down.
@@ -124,7 +161,7 @@ const RecordingOverlay: React.FC = () => {
         if (overlayState === "recording" || overlayState === "streaming") {
           setCaptureReady(false);
           smoothedLevelsRef.current = Array(16).fill(0);
-          drawLevels(waveRef.current, []);
+          drawLevels([]);
           setStreamText({ committed: "", tentative: "" });
         }
 
@@ -177,7 +214,7 @@ const RecordingOverlay: React.FC = () => {
           return prev * 0.7 + target * 0.3;
         });
         smoothedLevelsRef.current = smoothed;
-        drawLevels(waveRef.current, smoothed);
+        drawLevels(smoothed);
       });
 
       const unlistenStream = await events.streamTextEvent.listen((event) => {
