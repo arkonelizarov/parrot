@@ -92,6 +92,12 @@
     "setup": {
       "title": "Speak instead of typing",
       "detail": "In Russian, in English, or both at once.",
+      "renamedTitle": "Allow Parrot once more",
+      "renamedDetail": "It has a new name inside macOS, so macOS asks again. Your settings and history are still here.",
+      "renamedAutoLaunch": "Auto-launch is off",
+      "renamedAutoLaunchDetail": "Turn on Auto-launch to have Parrot ready after you log in.",
+      "renamedAiKey": "Paste your AI key again",
+      "renamedAiKeyDetail": "macOS didn't let Parrot take it over under its new name.",
       "microphone": "To hear you",
       "accessibilityTitle": "Accessibility",
       "accessibility": "To type the text into other apps",
@@ -101,7 +107,7 @@
       "done": "Start",
       "checkFailed": "Couldn't check the permissions",
       "requestFailed": "Couldn't ask for the permission",
-      "accessibilityStuck": "Turn Parrot on in the list. If it already is, remove it with “−” and press Allow again"
+      "accessibilityStuck": "Turn Parrot on in the list. Not there? Reopen System Settings. Already on? Remove it with “–” and press Allow again"
     },
     "ai": {
       "placeholder": "Paste your AI API key",
@@ -115,7 +121,7 @@
       "rejected": "The service didn't accept this key.",
       "unreachable": "Couldn't reach the service. Check your connection.",
       "notSaved": "The key couldn't be saved in your Keychain.",
-      "notRemoved": "Parrot stopped using the key, but couldn't delete it. Remove “co.superdone.say.ai-key” in Keychain Access."
+      "notRemoved": "Parrot stopped using the key, but couldn't delete it. Remove “co.superdone.parrot.ai-key” in Keychain Access."
     },
     "prompt": {
       "edit": "Edit prompt",

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ModelProgress } from "@/components/dictation/ModelProgress";
+import { commands } from "@/bindings";
 import AppIcon from "@/components/icons/AppIcon";
 import { DoneMark } from "@/components/shared/DoneMark";
 import { Button } from "@/components/ui/Button";
@@ -41,6 +42,15 @@ export const SetupScreen: React.FC<{
   // macOS ties the permission to a build's signature, so after an update the
   // switch can be on for the old one. Once asked, say how to get past that.
   const [accessibilityAsked, setAccessibilityAsked] = useState(false);
+  // Null until it is known, so that the text doesn't change on screen.
+  const [renamed, setRenamed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    commands
+      .isJustRenamed()
+      .then(setRenamed)
+      .catch(() => setRenamed(false));
+  }, []);
 
   // The model starts downloading by itself, or is taken from disk.
   useEffect(() => {
@@ -65,15 +75,17 @@ export const SetupScreen: React.FC<{
     </Button>
   );
 
+  if (renamed === null) return null;
+
   return (
     <main className="flex h-full flex-col px-[22px] pb-[22px]">
       <div className="flex flex-1 flex-col items-center justify-center">
         <AppIcon size={64} />
         <h1 className="mt-[16px] text-center text-xl font-semibold leading-[1.25]">
-          {t("app.setup.title")}
+          {t(renamed ? "app.setup.renamedTitle" : "app.setup.title")}
         </h1>
         <p className="mt-[6px] text-center text-sm leading-[1.4] text-ink-2">
-          {t("app.setup.detail")}
+          {t(renamed ? "app.setup.renamedDetail" : "app.setup.detail")}
         </p>
         <ul className="mt-[22px] w-full divide-y divide-line rounded-[10px] border border-line bg-card">
           <Step

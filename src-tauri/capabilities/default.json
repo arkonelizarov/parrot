@@ -44,6 +44,8 @@
     "allow-change-clipboard-handling-setting",
     "allow-change-auto-submit-setting",
     "allow-change-auto-submit-key-setting",
+    "allow-is-just-renamed",
+    "allow-finish-rename",
     "allow-set-ai-key",
     "allow-get-ai-prompt",
     "allow-set-ai-prompt",

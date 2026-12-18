@@ -9,7 +9,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
 - Its own sounds when recording starts and ends.
-- Its own name, icon and identifier (`co.superdone.say`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier and the Keychain items keep that name, because changing them would lose permissions, settings and updates. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
+- Its own name, icon and identifier (`co.superdone.parrot`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier kept that name up to 0.3.1. The first start of a newer version takes over the old one's data (`src-tauri/src/renamed.rs`), and 0.3.1 is the only old version that accepts an update with the new identifier. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
@@ -40,7 +40,7 @@ Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Ca
 scripts/release.sh notes.md
 ```
 
-It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
+It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
 
 ## Icons
 

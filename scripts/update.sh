@@ -4,8 +4,8 @@
 set -euo pipefail
 
 REPO=arkonelizarov/parrot
-# The second one is for versions to come, which drop the name Say.
-IDS=(co.superdone.say co.superdone.parrot)
+# The second one is what macOS knew it by up to 0.3.1.
+IDS=(co.superdone.parrot co.superdone.say)
 APP=/Applications/Parrot.app
 # What it was called up to 0.1.6.
 OLD=/Applications/Say.app
@@ -42,7 +42,7 @@ main() {
   ditto -x -k "$TMP/Parrot.zip" "$TMP"
   # Only Parrot, signed by its developer and checked by Apple, in the version asked for.
   codesign --verify --deep --strict \
-    -R='(identifier "co.superdone.say" or identifier "co.superdone.parrot") and anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT" and notarized' \
+    -R='identifier "co.superdone.parrot" and anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT" and notarized' \
     "$TMP/Parrot.app" ||
     { echo "The download isn't signed by Parrot's developer, nothing was changed"; exit 1; }
   [ "$(version "$TMP/Parrot.app")" = "$latest" ] ||
