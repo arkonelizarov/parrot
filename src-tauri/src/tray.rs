@@ -346,7 +346,7 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             busy: icon_state.is_busy(),
             secure_input,
             notice: notice.map(|notice| notice.code),
-            update: crate::updates::offered(app),
+            update: crate::updates::offered(app, settings.auto_update),
             recent: recent_lines(app),
             #[cfg(target_os = "macos")]
             window: crate::menu_window::Inputs::new(

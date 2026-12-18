@@ -1,27 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { commands, events, type UpdateStatus } from "@/bindings";
+import { commands } from "@/bindings";
+import { useSettings } from "@/hooks/useSettings";
+import { useUpdateStatus } from "@/hooks/useUpdateStatus";
 
-/** Offers a newer Parrot. One click installs it and starts Parrot again. */
+/**
+ * Offers a newer Parrot for one click. With Auto-update on there is nothing to
+ * click, unless Parrot isn't allowed to replace itself.
+ */
 export const UpdateButton: React.FC = () => {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const { getSetting } = useSettings();
+  const status = useUpdateStatus();
+  const auto = getSetting("auto_update") ?? false;
 
-  useEffect(() => {
-    let live = true;
-    const unlisten = events.updateStatus.listen((e) => setStatus(e.payload));
-    unlisten
-      .then(() => commands.getUpdateStatus())
-      .then((now) => live && setStatus(now))
-      .catch((e) => console.warn("Failed to read the update status:", e));
-    return () => {
-      live = false;
-      void unlisten.then((stop) => stop());
-    };
-  }, []);
-
-  if (status?.installing) return <span>{t("app.update.installing")}</span>;
-  if (!status?.version) return null;
+  if (!status?.version || (auto && status.stage !== "by_hand")) return null;
+  if (status.stage === "installing")
+    return <span>{t("app.update.installing")}</span>;
   return (
     <button
       type="button"

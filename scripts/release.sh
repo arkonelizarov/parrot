@@ -29,6 +29,10 @@ security find-generic-password -s co.superdone.say.updater-key >/dev/null 2>&1 |
 export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity -v -p codesigning | awk '/1\)/{print $2}')}
 [ -n "$APPLE_SIGNING_IDENTITY" ] || { echo "No signing certificate"; exit 1; }
 
+# Otherwise the program is full of paths in this home folder.
+export RUSTFLAGS="--remap-path-prefix=$HOME=~"
+export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~" OBJCFLAGS="-ffile-prefix-map=$HOME=~"
+
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
 APP=src-tauri/target/release/bundle/macos/Parrot.app
 scripts/notarize.sh "$APP"

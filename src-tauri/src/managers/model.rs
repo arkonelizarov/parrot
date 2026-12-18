@@ -1342,6 +1342,23 @@ impl ModelManager {
         )
     }
 
+    /// The file in the shared cache, unless it still has to be checked.
+    fn checked_cached_path(
+        &self,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+    ) -> Option<PathBuf> {
+        if Self::is_unverified(&self.models_dir, filename) {
+            return None;
+        }
+        hf_cached_path(repo_id, revision, filename)
+    }
+
+    fn is_unverified(models_dir: &Path, filename: &str) -> bool {
+        Self::unverified_note(models_dir, filename).exists()
+    }
+
     fn forget_unverified(models_dir: &Path, filename: &str) {
         let _ = fs::remove_file(Self::unverified_note(models_dir, filename));
     }
@@ -1388,7 +1405,9 @@ impl ModelManager {
                 // there, and it makes manual drop-ins of catalog files work.
                 let local_path = self.models_dir.join(&model.filename);
                 let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
-                model.is_downloaded = hf_cached_path(repo_id, revision, &model.filename).is_some()
+                model.is_downloaded = self
+                    .checked_cached_path(repo_id, revision, &model.filename)
+                    .is_some()
                     || local_path.exists();
                 model.is_downloading = false;
                 model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
@@ -1889,7 +1908,9 @@ impl ModelManager {
 
         // Already in the shared cache (possibly from another tool), or dropped
         // into the models dir (mirror fallback / manual install)?
-        let model_present = hf_cached_path(&repo_id, &revision, &filename).is_some()
+        let model_present = self
+            .checked_cached_path(&repo_id, &revision, &filename)
+            .is_some()
             || self.models_dir.join(&filename).exists();
         let detector = self.missing_detector_for(model_info);
         if model_present && detector.is_none() {
@@ -2169,17 +2190,21 @@ impl ModelManager {
                         break None;
                     };
                     let verified = Self::verify_cached_file(path, expected).await;
-                    Self::forget_unverified(&self.models_dir, filename);
+                    if verified.is_ok() {
+                        Self::forget_unverified(&self.models_dir, filename);
+                    }
                     match verified {
                         Ok(()) if cancel_token.is_cancelled() => return Ok(false),
                         Ok(()) => break None,
                         // Another try would bring the same file. The mirrors
                         // check theirs too.
                         Err(e) => {
-                            if let Err(e) =
-                                Self::delete_hf_cache_file(&repo_id, &revision, filename)
-                            {
-                                error!("Couldn't delete the wrong file of {model_id}: {e}");
+                            match Self::delete_hf_cache_file(&repo_id, &revision, filename) {
+                                Ok(_) => Self::forget_unverified(&self.models_dir, filename),
+                                // The note stays, so the file is never used.
+                                Err(e) => {
+                                    error!("Couldn't delete the wrong file of {model_id}: {e}");
+                                }
                             }
                             break Some(e);
                         }
@@ -2615,7 +2640,7 @@ impl ModelManager {
         }
 
         if let ModelSource::HuggingFace { repo_id, revision } = &model_info.source {
-            if let Some(path) = hf_cached_path(repo_id, revision, &model_info.filename) {
+            if let Some(path) = self.checked_cached_path(repo_id, revision, &model_info.filename) {
                 return Ok(path);
             }
             // Mirror-fallback download or manual drop-in in the models dir.
@@ -2661,10 +2686,11 @@ impl ModelManager {
     /// HF cache, or in the models dir (mirror fallback / manual drop-in).
     pub fn language_detector_path(&self) -> Option<PathBuf> {
         let detector = crate::catalog::LANGUAGE_DETECTOR.as_ref()?;
-        hf_cached_path(&detector.repo_id, &detector.revision, &detector.filename).or_else(|| {
-            let local = self.models_dir.join(&detector.filename);
-            local.is_file().then_some(local)
-        })
+        self.checked_cached_path(&detector.repo_id, &detector.revision, &detector.filename)
+            .or_else(|| {
+                let local = self.models_dir.join(&detector.filename);
+                local.is_file().then_some(local)
+            })
     }
 
     pub fn cancel_download(&self, model_id: &str) -> Result<()> {
@@ -2971,7 +2997,9 @@ mod tests {
 
         let file = add_cached_model(cache.path(), repo_id, revision, filename);
         ModelManager::note_unverified(models.path(), repo_id, revision, filename).unwrap();
+        assert!(ModelManager::is_unverified(models.path(), filename));
         ModelManager::forget_unverified(models.path(), filename);
+        assert!(!ModelManager::is_unverified(models.path(), filename));
         ModelManager::delete_unverified(&caches, models.path());
         assert!(file.exists(), "a checked file must stay");
 

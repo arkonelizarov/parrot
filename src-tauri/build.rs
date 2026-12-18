@@ -38,7 +38,28 @@ fn main() {
     // Must run after transcribe staging because that helper recreates transcribe-libs/.
     stage_vc_runtime_dlls();
 
-    tauri_build::build()
+    // Naming the commands makes Tauri ask `capabilities/` which window may call which.
+    let commands: &'static [&'static str] = Box::leak(command_names().into_boxed_slice());
+    let manifest = tauri_build::AppManifest::new().commands(commands);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("failed to run tauri-build");
+}
+
+/// Every command in `collect_commands![…]` in lib.rs, without its module.
+fn command_names() -> Vec<&'static str> {
+    println!("cargo:rerun-if-changed=src/lib.rs");
+    let source = std::fs::read_to_string("src/lib.rs").expect("src/lib.rs");
+    let source: &'static str = Box::leak(source.into_boxed_str());
+    let (_, list) = source
+        .split_once("collect_commands![")
+        .expect("no commands in lib.rs");
+    let (list, _) = list.split_once(']').expect("the commands never end");
+    list.lines()
+        .map(|line| line.split("//").next().unwrap_or_default())
+        .flat_map(|line| line.split(','))
+        .filter_map(|path| path.trim().rsplit("::").next())
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// Link clang's compiler runtime, which provides `__isPlatformVersionAtLeast`.
