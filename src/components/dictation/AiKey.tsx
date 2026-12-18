@@ -10,6 +10,7 @@ const ERRORS: Record<string, string> = {
   "unknown-key": "app.ai.unknownKey",
   rejected: "app.ai.rejected",
   "not-saved": "app.ai.notSaved",
+  "not-removed": "app.ai.notRemoved",
 };
 
 /** The user's own AI key, which the two AI shortcuts need. */

@@ -170,8 +170,12 @@ pub async fn set_ai_key(app: AppHandle, api_key: String) -> Result<(), String> {
     let key = api_key.trim().to_string();
     if key.is_empty() {
         let provider = settings::get_settings(&app).post_process_provider_id;
-        save_key(&app, &provider, "")?;
-        return crate::shortcut::change_post_process_enabled_setting(app, false);
+        // First, so that the key is out of use even if it can't be deleted.
+        crate::shortcut::change_post_process_enabled_setting(app.clone(), false)?;
+        return crate::secrets::set_ai_key(&app, &provider, "").map_err(|e| {
+            log::error!("Could not delete the AI key: {e}");
+            "not-removed".to_string()
+        });
     }
 
     let provider_id = provider_of_key(&key).ok_or("unknown-key")?;
