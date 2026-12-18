@@ -1,34 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capabilities for the app",
-  "windows": ["main", "recording_overlay"],
+  "description": "What the main window may call besides Parrot's own commands",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
-    "opener:default",
-    "store:default",
-    "updater:default",
-    "process:default",
-    "dialog:default",
-    "global-shortcut:allow-is-registered",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister",
-    "global-shortcut:allow-unregister-all",
-    "macos-permissions:default",
-    "fs:read-files",
-    "fs:allow-resource-read-recursive",
     {
-      "identifier": "fs:scope",
+      "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "path": "$APPDATA"
-        },
-        {
-          "path": "$APPDATA/**/*"
+          "url": "https://handy.computer/docs/troubleshooting*"
         }
       ]
-    }
+    },
+    "macos-permissions:default"
   ]
 }

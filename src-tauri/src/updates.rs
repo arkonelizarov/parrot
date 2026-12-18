@@ -22,6 +22,8 @@ use crate::{cli::CliArgs, settings, tray};
 /// Leaves the start to loading the model and the shortcuts.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
+/// After a check that failed: the Mac is often online again in a moment.
+const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How often to see whether a check is due or an update can go in. Timers stand
 /// still while the Mac sleeps, so a check is due by the clock on the wall.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
@@ -57,6 +59,14 @@ impl UpdateState {
 pub fn offered(app: &AppHandle) -> Option<String> {
     let status = app.try_state::<UpdateState>()?.lock().clone();
     status.version.filter(|_| !status.installing)
+}
+
+/// The release that is out, and whether it's on its way.
+#[cfg(target_os = "macos")]
+pub fn status(app: &AppHandle) -> UpdateStatus {
+    app.try_state::<UpdateState>()
+        .map(|state| state.lock().clone())
+        .unwrap_or_default()
 }
 
 /// Returns whether anything changed.
@@ -106,14 +116,17 @@ pub fn watch(app: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         let mut checked: Option<SystemTime> = None;
+        let mut wait = CHECK_EVERY;
         let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
             if settings::update_checks_effectively_enabled(&settings::get_settings(&app)) {
-                if is_due(checked, SystemTime::now()) {
+                if is_due(checked, wait, SystemTime::now()) {
                     checked = Some(SystemTime::now());
-                    // Being offline is no news, the next check is soon enough.
+                    wait = CHECK_EVERY;
+                    // Being offline is no news to the user.
                     if let Err(e) = check(&app).await {
                         debug!("Could not check for an update: {e}");
+                        wait = RETRY_AFTER;
                     }
                 }
                 if let Some(version) = offered(&app) {
@@ -135,9 +148,9 @@ pub fn watch(app: &AppHandle) {
     });
 }
 
-fn is_due(checked: Option<SystemTime>, now: SystemTime) -> bool {
+fn is_due(checked: Option<SystemTime>, wait: Duration, now: SystemTime) -> bool {
     match checked.map(|at| now.duration_since(at)) {
-        Some(Ok(since)) => since >= CHECK_EVERY,
+        Some(Ok(since)) => since >= wait,
         // Never checked, or the clock was set back.
         _ => true,
     }
@@ -172,12 +185,20 @@ impl Tries {
     }
 }
 
-/// Whether a restart would go unnoticed: no dictation, and the window is closed.
+/// Whether a restart would go unnoticed: no dictation, and nothing is open.
 fn is_unattended(app: &AppHandle) -> bool {
     !tray::dictation_in_progress(app) && !window_is_open(app)
 }
 
 fn window_is_open(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::menu_window::is_open() {
+        return true;
+    }
+    main_window_is_open(app)
+}
+
+fn main_window_is_open(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .is_some_and(|window| window.is_visible().unwrap_or(false))
 }
@@ -221,7 +242,7 @@ async fn install_by_itself(app: &AppHandle, tries: &mut Tries) {
             wait_for_dictation(app).await;
             if window_is_open(app) {
                 debug!("The window was opened, the update waits");
-            } else if let Err(e) = replace_and_restart(app, &update, bytes) {
+            } else if let Err(e) = replace_and_restart(app, &update, bytes).await {
                 warn!("Could not update by itself: {e}");
                 tries.failed += 1;
             }
@@ -298,7 +319,7 @@ pub fn install(app: &AppHandle) {
         let result = match download(&app).await {
             Ok(Some((update, bytes))) => {
                 wait_for_dictation(&app).await;
-                replace_and_restart(&app, &update, bytes)
+                replace_and_restart(&app, &update, bytes).await
             }
             Ok(None) => {
                 change(&app, |status| *status = UpdateStatus::default());
@@ -324,6 +345,15 @@ async fn download(app: &AppHandle) -> tauri_plugin_updater::Result<Option<(Updat
         return Ok(None);
     };
     let bytes = update.download(|_, _| {}, || {}).await?;
+    // Here and not right before installing: it takes a moment, in which a
+    // dictation could start.
+    #[cfg(target_os = "macos")]
+    let bytes = {
+        let version = update.version.clone();
+        tauri::async_runtime::spawn_blocking(move || verify(&bytes, &version).map(|()| bytes))
+            .await
+            .map_err(std::io::Error::other)??
+    };
     Ok(Some((update, bytes)))
 }
 
@@ -334,16 +364,86 @@ async fn wait_for_dictation(app: &AppHandle) {
     }
 }
 
+/// What macOS must confirm about an update: it's Parrot, from its developer, and
+/// Apple has checked it.
+#[cfg(target_os = "macos")]
+const REQUIREMENT: &str = "=identifier \"co.superdone.say\" and anchor apple generic \
+    and certificate leaf[subject.OU] = \"6HY86HTCHT\" and notarized";
+
+/// The updater's own signature covers the archive, but not which version it is:
+/// the feed only says so. Without this, whoever can change the feed could pass off
+/// an old Parrot as a new one. The app is unpacked aside, so a wrong one never
+/// touches the installed copy.
+#[cfg(target_os = "macos")]
+fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let folder = tempfile::tempdir()?;
+    let mut unpack = Command::new("/usr/bin/tar")
+        .args(["-xzf", "-", "-C"])
+        .arg(folder.path())
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let written = unpack
+        .stdin
+        .take()
+        .map_or(Ok(()), |mut stdin| stdin.write_all(archive));
+    if !unpack.wait()?.success() {
+        return Err(std::io::Error::other("the update can't be unpacked"));
+    }
+    written?;
+
+    // The plugin installs whatever is in the archive, so there must be one app.
+    let mut entries = std::fs::read_dir(folder.path())?;
+    let (Some(app), None) = (entries.next().transpose()?, entries.next()) else {
+        return Err(std::io::Error::other("the update isn't a single app"));
+    };
+    verify_app(&app.path(), version, REQUIREMENT)
+}
+
+#[cfg(target_os = "macos")]
+fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<()> {
+    use std::process::Command;
+
+    let signature = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", "-R"])
+        .arg(requirement)
+        .arg(app)
+        .output()?;
+    if !signature.status.success() {
+        return Err(std::io::Error::other(format!(
+            "the update isn't from Parrot's developer: {}",
+            String::from_utf8_lossy(&signature.stderr).trim()
+        )));
+    }
+    // Part of what the signature covers.
+    let plist = Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", "Print :CFBundleShortVersionString"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()?;
+    let found = String::from_utf8_lossy(&plist.stdout).trim().to_string();
+    if found != version {
+        return Err(std::io::Error::other(format!(
+            "the update is Parrot {found}, not {version}"
+        )));
+    }
+    Ok(())
+}
+
 /// Only returns if it fails.
-fn replace_and_restart(
+async fn replace_and_restart(
     app: &AppHandle,
     update: &Update,
     bytes: Vec<u8>,
 ) -> tauri_plugin_updater::Result<()> {
     update.install(bytes)?;
+    // One may have started while the app was being replaced.
+    wait_for_dictation(app).await;
     info!("Updated to {}, restarting", update.version);
     std::env::set_var(UPDATED_TO, &update.version);
-    if window_is_open(app) {
+    if main_window_is_open(app) {
         std::env::remove_var(UPDATED_HIDDEN);
     } else {
         std::env::set_var(UPDATED_HIDDEN, "1");
@@ -367,6 +467,80 @@ pub fn install_update(app: AppHandle) {
 mod tests {
     use super::*;
 
+    /// An app signed without a developer, as anyone can make one.
+    #[cfg(target_os = "macos")]
+    fn signed_app(folder: &Path, version: &str) -> std::path::PathBuf {
+        let app = folder.join("Parrot.app");
+        let contents = app.join("Contents");
+        std::fs::create_dir_all(contents.join("MacOS")).unwrap();
+        std::fs::copy("/usr/bin/true", contents.join("MacOS/Parrot")).unwrap();
+        std::fs::write(
+            contents.join("Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+                <key>CFBundleExecutable</key><string>Parrot</string>
+                <key>CFBundleIdentifier</key><string>co.superdone.say</string>
+                <key>CFBundlePackageType</key><string>APPL</string>
+                <key>CFBundleShortVersionString</key><string>{version}</string>
+                </dict></plist>"#
+            ),
+        )
+        .unwrap();
+        let signed = std::process::Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&app)
+            .output()
+            .unwrap();
+        assert!(signed.status.success(), "{signed:?}");
+        app
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn takes_only_the_version_it_was_promised() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = signed_app(folder.path(), "0.1.9");
+        let parrot = "=identifier \"co.superdone.say\"";
+
+        verify_app(&app, "0.1.9", parrot).unwrap();
+        let old = verify_app(&app, "0.3.0", parrot).unwrap_err().to_string();
+        assert!(old.contains("is Parrot 0.1.9, not 0.3.0"), "{old}");
+
+        std::fs::write(app.join("Contents/Info.plist"), "changed").unwrap();
+        assert!(verify_app(&app, "0.1.9", parrot).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn takes_an_update_only_from_its_developer() {
+        let folder = tempfile::tempdir().unwrap();
+        signed_app(folder.path(), "0.3.0");
+        let archive = std::process::Command::new("/usr/bin/tar")
+            .args(["-czf", "-", "-C"])
+            .arg(folder.path())
+            .arg("Parrot.app")
+            .output()
+            .unwrap()
+            .stdout;
+
+        let stranger = verify(&archive, "0.3.0").unwrap_err().to_string();
+        assert!(
+            stranger.contains("isn't from Parrot's developer"),
+            "{stranger}"
+        );
+        assert!(verify(b"not an archive", "0.3.0").is_err());
+    }
+
+    /// Run before a release: PARROT_ARCHIVE=Parrot.app.tar.gz PARROT_VERSION=0.3.0
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs a notarized build"]
+    fn takes_the_release() {
+        let archive = std::fs::read(std::env::var("PARROT_ARCHIVE").unwrap()).unwrap();
+        verify(&archive, &std::env::var("PARROT_VERSION").unwrap()).unwrap();
+        assert!(verify(&archive, "99.0.0").is_err());
+    }
+
     #[test]
     fn leaves_out_a_release_this_system_cannot_run() {
         let release = serde_json::json!({ "minimum_system_version": "14.0" });
@@ -381,11 +555,13 @@ mod tests {
     #[test]
     fn checks_by_the_clock() {
         let now = SystemTime::now();
-        assert!(is_due(None, now));
-        assert!(!is_due(Some(now - CHECK_EVERY / 2), now));
-        assert!(is_due(Some(now - CHECK_EVERY), now));
+        assert!(is_due(None, CHECK_EVERY, now));
+        assert!(!is_due(Some(now - CHECK_EVERY / 2), CHECK_EVERY, now));
+        assert!(is_due(Some(now - CHECK_EVERY), CHECK_EVERY, now));
+        // A failed check is tried again sooner.
+        assert!(is_due(Some(now - RETRY_AFTER), RETRY_AFTER, now));
         // The clock was set back.
-        assert!(is_due(Some(now + CHECK_EVERY), now));
+        assert!(is_due(Some(now + CHECK_EVERY), CHECK_EVERY, now));
     }
 
     #[test]

@@ -4,6 +4,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 
 ## What differs from Handy
 
+- A click on the menu bar icon opens a small window with the last texts and the switches for Auto-launch and Auto-update, instead of a menu (`src-tauri/swift/menu_window.swift`).
 - One small window: how to dictate, a handful of settings, and the history. Everything else Handy lets you configure keeps its default.
 - Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
@@ -12,7 +13,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and the window is closed, or with one click (`src-tauri/src/updates.rs`).
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is open, or with one click (`src-tauri/src/updates.rs`).
 
 ## Build
 
@@ -33,7 +34,7 @@ They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras,
 
 ## Release
 
-Raise `version` in `src-tauri/tauri.conf.json`, commit, push, then:
+Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` on a branch, and merge it to `main` with a pull request: `main` takes no direct pushes. A release can't be changed once it is out, so a mistake is fixed with a new version. Then, on `main`:
 
 ```bash
 scripts/release.sh notes.md

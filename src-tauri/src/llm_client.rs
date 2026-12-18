@@ -252,6 +252,12 @@ fn is_loopback(url: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+/// Whether nobody on the way can read the key and the text: https, or a server
+/// on this machine.
+fn is_private(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https") || is_loopback(url)
+}
+
 /// Process-wide clients, one that follows the system proxy and one that
 /// connects directly for loopback providers. A short idle timeout and TCP
 /// keepalive keep the pool from handing out connections that died during sleep
@@ -267,7 +273,10 @@ fn shared_client(base_url: &str) -> Result<&'static reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .pool_idle_timeout(Duration::from_secs(30))
         .tcp_keepalive(Duration::from_secs(15))
-        .connect_timeout(Duration::from_secs(10));
+        .connect_timeout(Duration::from_secs(10))
+        // These APIs don't redirect. Following one would send the key along:
+        // reqwest drops `Authorization` for another host, but not `x-api-key`.
+        .redirect(reqwest::redirect::Policy::none());
     if direct {
         builder = builder.no_proxy();
     }
@@ -279,6 +288,9 @@ fn shared_client(base_url: &str) -> Result<&'static reqwest::Client, String> {
 
 /// Create an HTTP client with provider-specific headers
 fn create_client(provider: &PostProcessProvider, api_key: &str) -> Result<ProviderClient, String> {
+    if !is_private(&provider.base_url) {
+        return Err("The AI service needs an https address".to_string());
+    }
     Ok(ProviderClient {
         client: shared_client(&provider.base_url)?,
         headers: build_headers(provider, api_key)?,
@@ -836,6 +848,41 @@ mod tests {
     fn log_url_sanitization_removes_credentials_and_tokens() {
         let url = "https://user:password@example.com/v1/models?api_key=secret#private";
         assert_eq!(sanitized_url_for_log(url), "https://example.com/v1/models");
+    }
+
+    #[test]
+    fn plain_http_is_only_for_this_machine() {
+        for url in ["https://api.example.com/v1", "http://localhost:11434/v1"] {
+            assert!(
+                create_client(&provider("custom", url), "key").is_ok(),
+                "{url}"
+            );
+        }
+        for url in [
+            "http://api.example.com/v1",
+            "http://192.168.1.5:8080/v1",
+            "",
+        ] {
+            assert!(
+                create_client(&provider("custom", url), "key").is_err(),
+                "{url}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = elsewhere.local_addr().unwrap();
+        let status = format!("307 Temporary Redirect\r\nLocation: http://{target}/v1/messages");
+        let base_url = serve_one_response(&status, "").await;
+
+        let client = create_client(&anthropic_format_provider(&base_url), "key").unwrap();
+        let response = client.post(&format!("{base_url}/messages")).send().await;
+
+        assert_eq!(response.unwrap().status().as_u16(), 307);
+        let contacted = tokio::time::timeout(Duration::from_millis(200), elsewhere.accept()).await;
+        assert!(contacted.is_err(), "the key went to another server");
     }
 
     #[test]

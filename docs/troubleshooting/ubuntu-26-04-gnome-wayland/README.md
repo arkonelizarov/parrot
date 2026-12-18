@@ -102,4 +102,4 @@ ydotool key 29:1 22:1 22:0 29:0
 chmod +x ~/.local/bin/handy-paste
 ```
 
-Set **Paste Method** to **External Script** with this path.
+Handy can run this script as its paste method (**External Script**). Parrot no longer has that setting.

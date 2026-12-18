@@ -427,8 +427,9 @@
   transform: scaleY(0.22);
   border-radius: 2px;
   background: var(--s-accent);
+  /* Not transform: in WebKit every level that starts a transition keeps about
+     56 KB for good, 30 times a second. useWave moves the bars instead. */
   transition:
-    transform 80ms linear,
     background-color 180ms ease,
     opacity 180ms ease;
 }

@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
@@ -149,6 +149,20 @@ impl ModelManager {
             hasher.update(&buffer[..n]);
         }
         Ok(format!("{:x}", hasher.finalize()))
+    }
+
+    /// Checks a file in the shared cache against the catalog. Unlike
+    /// [`Self::verify_sha256`] it leaves a wrong one to the caller: the cache keeps
+    /// a pointer and a blob, and both have to go.
+    pub(super) async fn verify_cached_file(path: PathBuf, expected: String) -> Result<()> {
+        let actual = tokio::task::spawn_blocking(move || Self::compute_sha256(&path))
+            .await
+            .map_err(|e| anyhow::anyhow!("SHA256 task panicked: {}", e))??;
+        anyhow::ensure!(
+            actual == expected,
+            "the file isn't the one in the catalog: expected {expected}, got {actual}"
+        );
+        Ok(())
     }
 
     /// Emit verification events around a blocking sha256 check of `path`.

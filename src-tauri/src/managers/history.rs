@@ -6,11 +6,16 @@ use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::language_detection::{LanguageDecision, LanguageSource};
+
+fn is_plain_file_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(part)) if part == name) && parts.next().is_none()
+}
 
 /// Database migrations for transcription history.
 /// Each migration is applied in order. The library tracks which migrations
@@ -545,7 +550,13 @@ impl HistoryManager {
             )?;
 
             // Delete WAV file
-            let file_path = self.recordings_dir.join(file_name);
+            let file_path = match self.get_audio_file_path(file_name) {
+                Ok(path) => path,
+                Err(e) => {
+                    error!("{e}");
+                    continue;
+                }
+            };
             if file_path.exists() {
                 if let Err(e) = fs::remove_file(&file_path) {
                     error!("Failed to delete WAV file {}: {}", file_name, e);
@@ -726,8 +737,13 @@ impl HistoryManager {
         Ok(())
     }
 
-    pub fn get_audio_file_path(&self, file_name: &str) -> PathBuf {
-        self.recordings_dir.join(file_name)
+    /// Where a recording is. Only a plain file name is taken, so nothing outside
+    /// the recordings folder can be read or deleted through it.
+    pub fn get_audio_file_path(&self, file_name: &str) -> Result<PathBuf> {
+        if !is_plain_file_name(file_name) {
+            return Err(anyhow!("Not a recording's name: {file_name}"));
+        }
+        Ok(self.recordings_dir.join(file_name))
     }
 
     pub async fn get_entry_by_id(&self, id: i64) -> Result<Option<HistoryEntry>> {
@@ -749,12 +765,15 @@ impl HistoryManager {
         // Get the entry to find the file name
         if let Some(entry) = self.get_entry_by_id(id).await? {
             // Delete the audio file first
-            let file_path = self.get_audio_file_path(&entry.file_name);
-            if file_path.exists() {
-                if let Err(e) = fs::remove_file(&file_path) {
-                    error!("Failed to delete audio file {}: {}", entry.file_name, e);
-                    // Continue with database deletion even if file deletion fails
+            // The entry goes even if its file can't.
+            match self.get_audio_file_path(&entry.file_name) {
+                Ok(path) if path.exists() => {
+                    if let Err(e) = fs::remove_file(&path) {
+                        error!("Failed to delete audio file {}: {}", entry.file_name, e);
+                    }
                 }
+                Ok(_) => {}
+                Err(e) => error!("{e}"),
             }
         }
 
@@ -810,6 +829,23 @@ impl HistoryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recording_is_named_by_a_plain_file_name() {
+        assert!(is_plain_file_name("handy-1766077527.wav"));
+        for name in [
+            "",
+            ".",
+            "..",
+            "/etc/hosts",
+            "../history.db",
+            "a/b.wav",
+            "a.wav/",
+            "./a.wav",
+        ] {
+            assert!(!is_plain_file_name(name), "{name}");
+        }
+    }
     use rusqlite::{params, Connection};
 
     fn setup_conn() -> Connection {

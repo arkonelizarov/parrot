@@ -598,6 +598,8 @@ struct FileTransfer<'a> {
     repo_id: &'a str,
     revision: &'a str,
     filename: &'a str,
+    /// What the catalog says the file is. `None` for a file it doesn't list.
+    sha256: Option<String>,
     mirrors: Vec<crate::catalog::MirrorFile>,
     progress: ProgressTarget,
 }
@@ -1105,6 +1107,7 @@ impl ModelManager {
         manager.migrate_bundled_models()?;
 
         // Check which models are already downloaded
+        Self::delete_unverified(&hf_caches(), &manager.models_dir);
         manager.update_download_status()?;
 
         // Auto-select a model if none is currently selected
@@ -1323,6 +1326,52 @@ impl ModelManager {
             }
         }
         Ok(())
+    }
+
+    /// hf-hub puts a file in its final place before it is checked. This note says
+    /// so until it is, in case Parrot quits in between.
+    fn note_unverified(
+        models_dir: &Path,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+    ) -> std::io::Result<()> {
+        fs::write(
+            Self::unverified_note(models_dir, filename),
+            format!("{repo_id}\n{revision}\n{filename}"),
+        )
+    }
+
+    fn forget_unverified(models_dir: &Path, filename: &str) {
+        let _ = fs::remove_file(Self::unverified_note(models_dir, filename));
+    }
+
+    fn unverified_note(models_dir: &Path, filename: &str) -> PathBuf {
+        models_dir.join(format!("{}.unverified", filename.replace('/', "_")))
+    }
+
+    /// Deletes what was downloaded but never checked. Only at the start, when
+    /// nothing is being downloaded.
+    fn delete_unverified(caches: &[Cache], models_dir: &Path) {
+        for entry in fs::read_dir(models_dir).into_iter().flatten().flatten() {
+            let note = entry.path();
+            if note.extension().is_none_or(|ext| ext != "unverified") {
+                continue;
+            }
+            let text = fs::read_to_string(&note).unwrap_or_default();
+            if let [repo_id, revision, filename] = text.lines().collect::<Vec<_>>()[..] {
+                match Self::delete_hf_cache_file_in(caches, repo_id, revision, filename) {
+                    Ok(true) => info!("Deleted {filename}: its download was never checked"),
+                    Ok(false) => {}
+                    Err(e) => {
+                        // The note stays for the next start.
+                        error!("Couldn't delete the unchecked {filename}: {e}");
+                        continue;
+                    }
+                }
+            }
+            let _ = fs::remove_file(&note);
+        }
     }
 
     fn update_download_status(&self) -> Result<()> {
@@ -1910,6 +1959,7 @@ impl ModelManager {
                 repo_id: &repo_id,
                 revision: &revision,
                 filename: &filename,
+                sha256: crate::catalog::sha256(&repo_id, &filename),
                 mirrors: crate::catalog::mirror_fallbacks(&model_id),
                 progress: ProgressTarget {
                     model_id: model_id.clone(),
@@ -1995,6 +2045,7 @@ impl ModelManager {
             repo_id: &detector.repo_id,
             revision: &detector.revision,
             filename: &detector.filename,
+            sha256: Some(detector.sha256.clone()),
             mirrors: crate::catalog::language_detector_mirrors(),
             progress,
         };
@@ -2026,6 +2077,10 @@ impl ModelManager {
         // whole download. Each attempt resumes from the `.sync.part`
         // committed-offset marker, so a retry only re-fetches what the failed
         // attempt hadn't finished.
+        if transfer.sha256.is_some() {
+            Self::note_unverified(&self.models_dir, &repo_id, &revision, filename)?;
+        }
+
         // Start moderately parallel for normal-network throughput, then stay
         // sequential after the first failure. Eight simultaneous connections
         // were all reset on an affected network in #1579, while one stream
@@ -2109,7 +2164,27 @@ impl ModelManager {
             watchdog.abort();
 
             match result {
-                Ok(_) => break None,
+                Ok(path) => {
+                    let Some(expected) = transfer.sha256.clone() else {
+                        break None;
+                    };
+                    let verified = Self::verify_cached_file(path, expected).await;
+                    Self::forget_unverified(&self.models_dir, filename);
+                    match verified {
+                        Ok(()) if cancel_token.is_cancelled() => return Ok(false),
+                        Ok(()) => break None,
+                        // Another try would bring the same file. The mirrors
+                        // check theirs too.
+                        Err(e) => {
+                            if let Err(e) =
+                                Self::delete_hf_cache_file(&repo_id, &revision, filename)
+                            {
+                                error!("Couldn't delete the wrong file of {model_id}: {e}");
+                            }
+                            break Some(e);
+                        }
+                    }
+                }
                 Err(hf_hub::api::tokio::ApiError::Cancelled) if cancel_token.is_cancelled() => {
                     // User cancelled. hf-hub leaves the partially downloaded
                     // `.sync.part` in the shared cache, so a later attempt resumes
@@ -2883,6 +2958,27 @@ mod tests {
             ModelManager::delete_hf_cache_file_in(&caches, repo, "main", "other.gguf").unwrap()
         );
         assert!(!blob.exists());
+    }
+
+    #[test]
+    fn deletes_only_a_download_that_was_never_checked() {
+        let desc = catalog_model("handy-computer/canary-180m-flash-gguf/");
+        let (repo_id, revision) = hf_source(desc);
+        let filename = &desc.default_file().unwrap().filename;
+        let cache = TempDir::new().unwrap();
+        let caches = vec![Cache::new(cache.path().to_path_buf())];
+        let models = TempDir::new().unwrap();
+
+        let file = add_cached_model(cache.path(), repo_id, revision, filename);
+        ModelManager::note_unverified(models.path(), repo_id, revision, filename).unwrap();
+        ModelManager::forget_unverified(models.path(), filename);
+        ModelManager::delete_unverified(&caches, models.path());
+        assert!(file.exists(), "a checked file must stay");
+
+        ModelManager::note_unverified(models.path(), repo_id, revision, filename).unwrap();
+        ModelManager::delete_unverified(&caches, models.path());
+        assert!(!file.exists());
+        assert_eq!(fs::read_dir(models.path()).unwrap().count(), 0);
     }
 
     #[cfg(unix)]

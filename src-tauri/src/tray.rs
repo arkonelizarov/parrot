@@ -1,4 +1,4 @@
-//! System tray icon and menu.
+//! System tray icon and menu. On macOS the menu is a window, see `menu_window.rs`.
 //!
 //! The tray is driven by a single *desired state* snapshot ([`TrayDesired`])
 //! that callers update through [`set_tray_state`], [`refresh_tray_icon`] and
@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::image::Image;
+#[cfg(not(target_os = "macos"))]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIcon;
 use tauri::{AppHandle, Manager, Theme};
@@ -68,6 +69,9 @@ struct MenuInputs {
     /// The last few dictations, as entry id and a short line to show.
     recent: Vec<(i64, String)>,
     locale: String,
+    /// What only the window under the icon shows.
+    #[cfg(target_os = "macos")]
+    window: crate::menu_window::Inputs,
 }
 
 /// Complete description of what the tray should look like.
@@ -344,6 +348,12 @@ fn compute_desired(app: &AppHandle, icon_state: TrayIconState) -> TrayDesired {
             notice: notice.map(|notice| notice.code),
             update: crate::updates::offered(app),
             recent: recent_lines(app),
+            #[cfg(target_os = "macos")]
+            window: crate::menu_window::Inputs::new(
+                app,
+                &settings,
+                icon_state == TrayIconState::Recording,
+            ),
             locale: settings.app_language,
         },
     }
@@ -355,6 +365,7 @@ const RECENT_COUNT: usize = 3;
 const RECENT_CHARS: usize = 50;
 
 /// The menu item id of a recent dictation.
+#[cfg(not(target_os = "macos"))]
 pub const RECENT_PREFIX: &str = "recent_";
 
 fn recent_lines(app: &AppHandle) -> Vec<(i64, String)> {
@@ -438,23 +449,7 @@ fn apply_on_main(app: &AppHandle) {
 
     let mut menu_ok = false;
     if menu_changed {
-        match build_menu(app, &desired.menu) {
-            Ok((menu, tooltip)) => match tray.set_menu(Some(menu)) {
-                Ok(()) => {
-                    menu_ok = true;
-                    // Best-effort: logged, not retried. The tooltip is cosmetic
-                    // and can only fail on Windows, where a failing
-                    // Shell_NotifyIcon call means the icon is failing too.
-                    // Gating `menu_ok` on it would re-run the full menu
-                    // rebuild on every sync for the cheapest mutation.
-                    if let Err(err) = tray.set_tooltip(Some(tooltip)) {
-                        error!("Failed to set tray tooltip: {err}");
-                    }
-                }
-                Err(err) => error!("Failed to set tray menu: {err}"),
-            },
-            Err(err) => error!("Failed to build tray menu: {err}"),
-        }
+        menu_ok = show_menu(app, &tray, &desired.menu);
     }
 
     {
@@ -484,6 +479,60 @@ fn apply_on_main(app: &AppHandle) {
         desired.menu.busy,
         started.elapsed()
     );
+}
+
+/// Returns whether it's on display.
+#[cfg(target_os = "macos")]
+fn show_menu(_app: &AppHandle, tray: &TrayIcon, inputs: &MenuInputs) -> bool {
+    let strings = get_tray_translations(Some(inputs.locale.clone()));
+    let mut notices = Vec::new();
+    let mut tooltip = tray_tooltip();
+    if inputs.secure_input {
+        // The window has a symbol of its own for it.
+        let warning = strings.secure_input_warning.trim_start_matches(['⚠', ' ']);
+        tooltip = format!("{tooltip} — {warning}");
+        notices.push(warning.to_string());
+    }
+    if let Some(code) = inputs.notice {
+        notices.push(code.tray_title(&strings).to_string());
+    }
+    if let Err(err) = tray.set_tooltip(Some(tooltip)) {
+        error!("Failed to set tray tooltip: {err}");
+    }
+    let shown = crate::menu_window::show(
+        &inputs.window,
+        inputs.busy,
+        notices,
+        &inputs.recent,
+        &strings,
+    );
+    if !shown {
+        error!("The menu bar window didn't take its state");
+    }
+    shown
+}
+
+/// Returns whether it's on display.
+#[cfg(not(target_os = "macos"))]
+fn show_menu(app: &AppHandle, tray: &TrayIcon, inputs: &MenuInputs) -> bool {
+    match build_menu(app, inputs) {
+        Ok((menu, tooltip)) => match tray.set_menu(Some(menu)) {
+            Ok(()) => {
+                // Best-effort: logged, not retried. The tooltip is cosmetic
+                // and can only fail on Windows, where a failing
+                // Shell_NotifyIcon call means the icon is failing too.
+                // Reporting it would re-run the full menu
+                // rebuild on every sync for the cheapest mutation.
+                if let Err(err) = tray.set_tooltip(Some(tooltip)) {
+                    error!("Failed to set tray tooltip: {err}");
+                }
+                return true;
+            }
+            Err(err) => error!("Failed to set tray menu: {err}"),
+        },
+        Err(err) => error!("Failed to build tray menu: {err}"),
+    }
+    false
 }
 
 /// Plays the frames of the current icon until one without any is shown.
@@ -623,6 +672,7 @@ pub fn tray_tooltip() -> String {
 /// to app state: everything it depends on is in `inputs`, plus the
 /// process-constant `HANDY_DISABLE_UPDATER` env flag behind
 /// `update_checks_forced_disabled()`, which cannot change during a run.
+#[cfg(not(target_os = "macos"))]
 fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri::Wry>, String)> {
     let strings = get_tray_translations(Some(inputs.locale.clone()));
 
@@ -774,6 +824,8 @@ pub fn set_tray_visibility(app: &AppHandle, visible: bool) {
         error!("Failed to set tray visibility: {}", e);
     } else {
         info!("Tray visibility set to: {}", visible);
+        #[cfg(target_os = "macos")]
+        crate::menu_window::attach(app, &tray);
     }
 }
 
@@ -796,6 +848,7 @@ pub fn recreate_tray_icon(app: &AppHandle) {
     if let Err(e) = tray.set_visible(false).and_then(|_| tray.set_visible(true)) {
         error!("Failed to recreate tray icon: {}", e);
     }
+    crate::menu_window::attach(app, &tray);
 }
 
 #[cfg(test)]
@@ -861,6 +914,8 @@ mod tests {
             update: None,
             recent: Vec::new(),
             locale: "en".to_string(),
+            #[cfg(target_os = "macos")]
+            window: crate::menu_window::test_inputs(),
         }
     }
 

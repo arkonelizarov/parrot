@@ -107,7 +107,8 @@
       "unknownKey": "This doesn't look like a key from a service Parrot knows.",
       "rejected": "The service didn't accept this key.",
       "unreachable": "Couldn't reach the service. Check your connection.",
-      "notSaved": "The key couldn't be saved in your Keychain."
+      "notSaved": "The key couldn't be saved in your Keychain.",
+      "notRemoved": "Parrot stopped using the key, but couldn't delete it. Remove “co.superdone.say.ai-key” in Keychain Access."
     },
     "prompt": {
       "edit": "Edit prompt",
@@ -127,7 +128,28 @@
     "cancel": "Cancel",
     "recent": "Click to copy",
     "update": "Update",
-    "secureInputWarning": "⚠ Shortcuts blocked by Secure Input"
+    "secureInputWarning": "⚠ Shortcuts blocked by Secure Input",
+    "ready": "Ready",
+    "notReady": "Not ready yet",
+    "recording": "Recording",
+    "writing": "Writing",
+    "hold": "Hold {{keys}} to talk",
+    "press": "Press {{keys}} to talk",
+    "noShortcut": "No shortcut",
+    "finishSetup": "Parrot isn't set up yet",
+    "details": "Open",
+    "updateOut": "Parrot {{version}} is out",
+    "updating": "Updating…",
+    "empty": "What you dictate will appear here",
+    "copy": "Copy",
+    "copied": "Copied",
+    "openTip": "Settings and History",
+    "autoLaunch": "Auto-launch",
+    "autoLaunchOn": "Auto-launch on",
+    "autoLaunchOff": "Auto-launch off",
+    "autoUpdate": "Auto-update",
+    "autoUpdateOn": "Auto-update on, {{version}}",
+    "autoUpdateOff": "Auto-update off, {{version}}"
   },
   "onboarding": {
     "demo": {

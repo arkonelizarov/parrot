@@ -72,6 +72,8 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
 - `updates.rs` - Checks GitHub for a newer Parrot and installs it by itself while nobody is using the app
+- `tray.rs` - The menu bar icon, and its menu on Windows and Linux
+- `menu_window.rs` - The window under the menu bar icon on macOS, drawn in `swift/menu_window.swift`
 - `overlay.rs` - Recording overlay window (platform-specific)
 - `signal_handle.rs` - `send_transcription_input()` reusable function
 - `utils.rs` - Platform detection helpers

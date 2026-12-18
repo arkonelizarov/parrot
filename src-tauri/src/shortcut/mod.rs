@@ -263,6 +263,7 @@ pub fn change_binding(
     // Save the settings and synchronize any active Secure Input shadows.
     settings::write_settings(&app, settings);
     crate::secure_input::reconcile_fallback(&app);
+    tray::update_tray_menu(&app);
 
     // Return the updated binding
     Ok(BindingResponse {
@@ -791,6 +792,7 @@ pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), Str
 
     // Apply the autostart setting immediately
     crate::autostart::apply_autostart(&app, enabled);
+    tray::update_tray_menu(&app);
 
     // Notify frontend
     let _ = app.emit(
@@ -837,6 +839,7 @@ pub fn change_auto_update_setting(app: AppHandle, enabled: bool) -> Result<(), S
     if enabled {
         crate::updates::check_now(&app);
     }
+    tray::update_tray_menu(&app);
 
     let _ = app.emit(
         "settings-changed",
@@ -982,7 +985,6 @@ pub fn change_paste_method_setting(app: AppHandle, method: String) -> Result<(),
         "none" => PasteMethod::None,
         "shift_insert" => PasteMethod::ShiftInsert,
         "ctrl_shift_v" => PasteMethod::CtrlShiftV,
-        "external_script" => PasteMethod::ExternalScript,
         other => {
             warn!("Invalid paste method '{}', defaulting to ctrl_v", other);
             PasteMethod::CtrlV
@@ -1023,18 +1025,6 @@ pub fn change_typing_tool_setting(app: AppHandle, tool: String) -> Result<(), St
         }
     };
     settings.typing_tool = parsed;
-    settings::write_settings(&app, settings);
-    Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn change_external_script_path_setting(
-    app: AppHandle,
-    path: Option<String>,
-) -> Result<(), String> {
-    let mut settings = settings::get_settings(&app);
-    settings.external_script_path = path;
     settings::write_settings(&app, settings);
     Ok(())
 }
