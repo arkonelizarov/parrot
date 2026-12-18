@@ -22,7 +22,11 @@ const MainWindow: React.FC = () => {
   const [view, setView] = useState<View>("dictation");
   const scrollRef = useRef<HTMLElement>(null);
 
-  useEffect(() => scrollRef.current?.scrollTo({ top: 0 }), [view]);
+  // In braces: newer engines return a promise from scrollTo, which React
+  // would take for a cleanup function.
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [view]);
 
   // After the permissions, so macOS doesn't ask on its own.
   const started = useRef(false);
