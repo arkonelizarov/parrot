@@ -80,10 +80,7 @@ pub async fn delete_all_history(
     jobs: State<'_, Arc<TranscriptionJobManager>>,
 ) -> Result<(), String> {
     jobs.cancel_all();
-    history_manager
-        .delete_all()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    history_manager.delete_all().map_err(|e| e.to_string())
 }
 
 /// Queues the entry to be transcribed again with the current model. Its

@@ -1262,3 +1262,32 @@ pub fn run(mut cli_args: CliArgs) {
         _ => {}
     });
 }
+
+#[cfg(test)]
+mod capability_tests {
+    /// A command that isn't in the list would fail only once someone clicks.
+    #[test]
+    fn the_main_window_may_call_every_command() {
+        let source = include_str!("lib.rs");
+        let list = source.split_once("collect_commands![").unwrap().1;
+        let list = list.split_once(']').unwrap().0;
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let allowed: Vec<&str> = capability["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|permission| permission.as_str())
+            .collect();
+        let mut count = 0;
+        for path in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let name = path.rsplit("::").next().unwrap().replace('_', "-");
+            assert!(
+                allowed.contains(&format!("allow-{name}").as_str()),
+                "{name}"
+            );
+            count += 1;
+        }
+        assert!(count > 50);
+    }
+}

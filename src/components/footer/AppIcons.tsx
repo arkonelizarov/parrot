@@ -8,8 +8,18 @@ import {
   Power,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { commands } from "@/bindings";
+import { commands, type UpdateStage } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
+import { useUpdateStatus } from "@/hooks/useUpdateStatus";
+
+/** What the tip of Auto-update says instead of the version. */
+const UPDATE_NOTES: Partial<Record<UpdateStage, string>> = {
+  checking: "app.updateNote.checking",
+  up_to_date: "app.updateNote.upToDate",
+  installing: "app.updateNote.installing",
+  failed: "app.updateNote.failed",
+  needs_move: "app.updateNote.needsMove",
+};
 
 const IconButton: React.FC<{
   name: string;
@@ -48,6 +58,11 @@ export const AppIcons: React.FC = () => {
   const [version, setVersion] = useState("");
   const launch = getSetting("autostart_enabled") ?? false;
   const update = getSetting("auto_update") ?? false;
+  const status = useUpdateStatus();
+  const note = update && status ? UPDATE_NOTES[status.stage] : undefined;
+  const updateTip = note
+    ? t(note, { version: status?.version ?? version })
+    : t(update ? "app.autoUpdateOn" : "app.autoUpdateOff", { version });
 
   useEffect(() => {
     getVersion()
@@ -68,7 +83,7 @@ export const AppIcons: React.FC = () => {
       </IconButton>
       <IconButton
         name={t("app.autoUpdate")}
-        tip={t(update ? "app.autoUpdateOn" : "app.autoUpdateOff", { version })}
+        tip={updateTip}
         on={update}
         disabled={isUpdating("auto_update")}
         onClick={() => void updateSetting("auto_update", !update)}

@@ -1,10 +1,12 @@
-//! Keeps Parrot up to date. It asks GitHub for the latest release now and then
-//! and installs a newer one by itself while nobody is using the app, unless
-//! Auto-update is off. Until then the window and the tray offer it for one click. `scripts/release.sh` publishes
-//! the feed this reads.
+//! Keeps Parrot up to date. It asks GitHub for the latest release now and then,
+//! and at once when Auto-update is turned on. While that is on, a newer release is
+//! downloaded right away and put in place as soon as nobody is using the app. While
+//! it is off, the window and the tray offer the release for one click.
+//! `scripts/release.sh` publishes the feed this reads.
 
 #[cfg(target_os = "macos")]
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -17,34 +19,74 @@ use tauri_specta::Event;
 use tokio::sync::Notify;
 
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-use crate::{cli::CliArgs, settings, tray};
+use crate::{autostart, cli::CliArgs, settings, tray};
 
 /// Leaves the start to loading the model and the shortcuts.
 const FIRST_CHECK: Duration = Duration::from_secs(10);
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// After a check that failed: the Mac is often online again in a moment.
 const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
-/// How often to see whether a check is due or an update can go in. Timers stand
+/// How often to see whether a check is due. Timers stand
 /// still while the Mac sleeps, so a check is due by the clock on the wall.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// How often a downloaded update looks whether it can go in.
+const WAIT_STEP: Duration = Duration::from_millis(500);
+/// A network that takes the question and never answers must not stop the checks.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long "Up to date" stays.
+const RESULT_STAYS: Duration = Duration::from_secs(4);
 /// Each try downloads the whole app again.
 const MAX_TRIES: u32 = 3;
+
+/// The archive is kept in memory until it is checked. It is about 15 MB now.
+const MAX_DOWNLOAD: usize = 100 * 1024 * 1024;
 
 /// Tell the Parrot started after an update what was installed, and whether the
 /// window was closed.
 const UPDATED_TO: &str = "HANDY_UPDATED_TO";
 const UPDATED_HIDDEN: &str = "HANDY_UPDATED_HIDDEN";
 
-/// The release to offer, if there is one, and whether it's being installed.
+/// The newer release, if there is one, and what is being done about updates.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 pub struct UpdateStatus {
     pub version: Option<String>,
-    pub installing: bool,
+    pub stage: UpdateStage,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateStage {
+    #[default]
+    Idle,
+    Checking,
+    /// For a moment after a check.
+    UpToDate,
+    Installing,
+    Failed,
+    /// macOS runs a fresh download from a place where it can't be replaced.
+    NeedsMove,
+    /// Only a click can install it: that may ask for the password of the Mac.
+    ByHand,
+}
+
+impl UpdateStatus {
+    /// The version to offer for a click. Auto-update needs none.
+    pub fn offered(&self, auto_update: bool) -> Option<&str> {
+        let by_click = match self.stage {
+            UpdateStage::Installing => false,
+            UpdateStage::ByHand => true,
+            _ => !auto_update,
+        };
+        self.version.as_deref().filter(|_| by_click)
+    }
 }
 
 #[derive(Default)]
 pub struct UpdateState {
     status: Mutex<UpdateStatus>,
+    /// Counts the checks, so that one doesn't clear the result of the next.
+    checks: AtomicU32,
     /// Wakes `watch` for a check that shouldn't wait its turn.
     check_now: Notify,
 }
@@ -55,14 +97,11 @@ impl UpdateState {
     }
 }
 
-/// The version to offer, or `None` while there is none or it's on its way.
-pub fn offered(app: &AppHandle) -> Option<String> {
-    let status = app.try_state::<UpdateState>()?.lock().clone();
-    status.version.filter(|_| !status.installing)
+/// The version to offer for a click.
+pub fn offered(app: &AppHandle, auto_update: bool) -> Option<String> {
+    status(app).offered(auto_update).map(str::to_string)
 }
 
-/// The release that is out, and whether it's on its way.
-#[cfg(target_os = "macos")]
 pub fn status(app: &AppHandle) -> UpdateStatus {
     app.try_state::<UpdateState>()
         .map(|state| state.lock().clone())
@@ -99,7 +138,8 @@ pub fn adjust_args_after_update(args: &mut CliArgs) {
     args.toggle_post_process = false;
 }
 
-/// Looks for an update right away, for when Auto-update is turned on.
+/// Looks for an update right away, for when Auto-update is turned on. Turning it
+/// off and on again is how to check for updates.
 pub fn check_now(app: &AppHandle) {
     if let Some(state) = app.try_state::<UpdateState>() {
         state.check_now.notify_one();
@@ -114,36 +154,30 @@ pub fn watch(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(FIRST_CHECK).await;
+        let check_now = &app.state::<UpdateState>().inner().check_now;
+        let mut asked = tokio::select! {
+            () = tokio::time::sleep(FIRST_CHECK) => false,
+            () = check_now.notified() => true,
+        };
         let mut checked: Option<SystemTime> = None;
         let mut wait = CHECK_EVERY;
         let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
-            if settings::update_checks_effectively_enabled(&settings::get_settings(&app)) {
-                if is_due(checked, wait, SystemTime::now()) {
-                    checked = Some(SystemTime::now());
-                    wait = CHECK_EVERY;
-                    // Being offline is no news to the user.
-                    if let Err(e) = check(&app).await {
-                        debug!("Could not check for an update: {e}");
-                        wait = RETRY_AFTER;
-                    }
+            if settings::update_checks_effectively_enabled(&settings::get_settings(&app))
+                && (asked || is_due(checked, wait, SystemTime::now()))
+            {
+                if asked {
+                    tries.start_over();
                 }
-                if let Some(version) = offered(&app) {
-                    let wanted = settings::get_settings(&app).auto_update;
-                    if wanted
-                        && is_unattended(&app)
-                        && can_replace_itself()
-                        && tries.allow(&version)
-                    {
-                        install_by_itself(&app, &mut tries).await;
-                    }
-                }
+                let done = look(&app, &mut tries).await;
+                // After the look: it may have waited long for the window to close.
+                checked = Some(SystemTime::now());
+                wait = if done { CHECK_EVERY } else { RETRY_AFTER };
             }
-            tokio::select! {
-                () = tokio::time::sleep(LOOK_EVERY) => {}
-                () = app.state::<UpdateState>().inner().check_now.notified() => checked = None,
-            }
+            asked = tokio::select! {
+                () = tokio::time::sleep(LOOK_EVERY) => false,
+                () = check_now.notified() => true,
+            };
         }
     });
 }
@@ -161,19 +195,23 @@ fn is_due(checked: Option<SystemTime>, wait: Duration, now: SystemTime) -> bool 
 struct Tries {
     version: String,
     failed: u32,
+    /// What this Parrot was started by.
+    installed: Option<String>,
 }
 
 impl Tries {
     /// A release that was just installed and is still offered would restart Parrot
     /// forever, so that one is left to the user.
     fn after_start(installed: Option<String>) -> Self {
-        match installed {
-            Some(version) => Self {
-                version,
-                failed: MAX_TRIES,
-            },
-            None => Self::default(),
+        Self {
+            installed,
+            ..Self::default()
         }
+    }
+
+    /// For when the user asks for a check. It doesn't let in what was just installed.
+    fn start_over(&mut self) {
+        self.failed = 0;
     }
 
     fn allow(&mut self, version: &str) -> bool {
@@ -181,7 +219,7 @@ impl Tries {
             self.version = version.to_string();
             self.failed = 0;
         }
-        self.failed < MAX_TRIES
+        self.failed < MAX_TRIES && self.installed.as_deref() != Some(version)
     }
 }
 
@@ -203,6 +241,11 @@ fn main_window_is_open(app: &AppHandle) -> bool {
         .is_some_and(|window| window.is_visible().unwrap_or(false))
 }
 
+fn auto_update_is_on(app: &AppHandle) -> bool {
+    let settings = settings::get_settings(app);
+    settings.auto_update && settings::update_checks_effectively_enabled(&settings)
+}
+
 /// Without these rights, installing asks for the password of the Mac. That must
 /// only follow a click.
 #[cfg(target_os = "macos")]
@@ -210,12 +253,31 @@ fn can_replace_itself() -> bool {
     let Ok(binary) = std::env::current_exe() else {
         return false;
     };
-    // Parrot.app/Contents/MacOS/Parrot
-    binary.ancestors().nth(3).is_some_and(|bundle| {
-        bundle.extension().is_some_and(|ext| ext == "app")
-            && is_writable(bundle)
-            && bundle.parent().is_some_and(is_writable)
+    bundle_of(&binary)
+        .is_some_and(|bundle| is_writable(bundle) && bundle.parent().is_some_and(is_writable))
+}
+
+/// Whether moving Parrot to Applications would let it replace itself.
+#[cfg(target_os = "macos")]
+fn needs_move() -> bool {
+    std::env::current_exe().is_ok_and(|binary| {
+        bundle_of(&binary).is_some_and(|bundle| !bundle.starts_with("/Applications"))
     })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn needs_move() -> bool {
+    false
+}
+
+/// Parrot.app for Parrot.app/Contents/MacOS/Parrot
+#[cfg(target_os = "macos")]
+fn bundle_of(binary: &Path) -> Option<&Path> {
+    let bundle = binary.ancestors().nth(3)?;
+    bundle
+        .extension()
+        .is_some_and(|ext| ext == "app")
+        .then_some(bundle)
 }
 
 /// The installers of other systems may show windows of their own.
@@ -232,36 +294,123 @@ fn is_writable(path: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
-/// Failing is only logged: the user didn't ask for it, and still sees the offer.
-async fn install_by_itself(app: &AppHandle, tries: &mut Tries) {
-    if !change(app, |status| status.installing = true) {
-        return;
+/// One check, and the update if Auto-update is on. Returns `false` if it should be
+/// tried again soon. Failing only shows in the tip of Auto-update.
+async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
+    // Not over an update that a click has started.
+    if !begin(app, UpdateStage::Checking) {
+        return true;
     }
-    match download(app).await {
-        Ok(Some((update, bytes))) => {
-            wait_for_dictation(app).await;
-            if window_is_open(app) {
-                debug!("The window was opened, the update waits");
-            } else if let Err(e) = replace_and_restart(app, &update, bytes).await {
-                warn!("Could not update by itself: {e}");
-                tries.failed += 1;
-            }
-            change(app, |status| status.installing = false);
-        }
+    let check = app
+        .state::<UpdateState>()
+        .checks
+        .fetch_add(1, Ordering::SeqCst)
+        + 1;
+    let update = match find(app).await {
+        Ok(Some(update)) => update,
         Ok(None) => {
-            change(app, |status| *status = UpdateStatus::default());
+            finish_check(app, UpdateStage::UpToDate, Some(None));
+            clear_result_later(app, check);
+            return true;
         }
         Err(e) => {
-            warn!("Could not download the update: {e}");
+            debug!("Could not check for an update: {e}");
+            finish_check(app, UpdateStage::Failed, None);
+            return false;
+        }
+    };
+    let version = update.version.clone();
+    info!("Parrot {version} is out");
+    let stage = if !auto_update_is_on(app) {
+        UpdateStage::Idle
+    } else if !can_replace_itself() {
+        if needs_move() {
+            UpdateStage::NeedsMove
+        } else {
+            UpdateStage::ByHand
+        }
+    } else if !tries.allow(&version) {
+        UpdateStage::Failed
+    } else {
+        UpdateStage::Installing
+    };
+    if !finish_check(app, stage, Some(Some(version))) || stage != UpdateStage::Installing {
+        return true;
+    }
+
+    let installed = match download(&update).await {
+        Ok(bytes) => replace_and_restart(app, &update, bytes, Start::ByItself).await,
+        Err(e) => Err(e),
+    };
+    match installed {
+        Ok(()) => {
+            debug!("Auto-update was turned off, the update stays");
+            change(app, |status| status.stage = UpdateStage::Idle);
+            true
+        }
+        Err(e) => {
+            warn!("Could not update by itself: {e}");
             tries.failed += 1;
-            change(app, |status| status.installing = false);
+            change(app, |status| status.stage = UpdateStage::Failed);
+            tries.failed >= MAX_TRIES
         }
     }
 }
 
+/// Returns `false` while an update is being installed, which nothing may interrupt.
+fn begin(app: &AppHandle, stage: UpdateStage) -> bool {
+    let mut free = false;
+    change(app, |status| {
+        free = status.stage != UpdateStage::Installing;
+        if free {
+            status.stage = stage;
+        }
+    });
+    free
+}
+
+/// Shows what a check found, unless a click has started an update meanwhile, which
+/// returns `false`.
+fn finish_check(app: &AppHandle, stage: UpdateStage, found: Option<Option<String>>) -> bool {
+    let mut free = false;
+    change(app, |status| {
+        free = status.stage != UpdateStage::Installing;
+        if free {
+            status.stage = stage;
+            if let Some(version) = found {
+                status.version = version;
+            }
+        }
+    });
+    free
+}
+
+fn clear_result_later(app: &AppHandle, check: u32) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(RESULT_STAYS).await;
+        if app.state::<UpdateState>().checks.load(Ordering::SeqCst) == check {
+            change(&app, |status| {
+                if status.stage == UpdateStage::UpToDate {
+                    status.stage = UpdateStage::Idle;
+                }
+            });
+        }
+    });
+}
+
+async fn in_time<T>(
+    limit: Duration,
+    work: impl std::future::Future<Output = tauri_plugin_updater::Result<T>>,
+) -> tauri_plugin_updater::Result<T> {
+    tokio::time::timeout(limit, work)
+        .await
+        .map_err(std::io::Error::from)?
+}
+
 /// The newer release, if there is one this system can run.
 async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
-    let found = app.updater()?.check().await?;
+    let found = in_time(CHECK_TIMEOUT, app.updater()?.check()).await?;
     Ok(found.filter(|update| {
         let system = tauri_plugin_os::version().to_string();
         let fits = fits_this_system(&update.raw_json, &system);
@@ -293,34 +442,21 @@ fn fits_this_system(release: &serde_json::Value, system: &str) -> bool {
     }
 }
 
-async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
-    let found = find(app).await?.map(|update| update.version);
-    if let Some(version) = &found {
-        info!("Parrot {version} is out");
-    }
-    change(app, |status| {
-        if !status.installing {
-            status.version = found;
-        }
-    });
-    Ok(())
-}
-
-/// Installs the latest release and starts it. Does nothing if that's already
-/// under way.
+/// Installs the latest release and starts it, for a click. Does nothing if that's
+/// already under way.
 pub fn install(app: &AppHandle) {
-    if !change(app, |status| status.installing = true) {
+    if !begin(app, UpdateStage::Installing) {
         return;
     }
     notices::clear(app, NoticeSource::Update);
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = match download(&app).await {
-            Ok(Some((update, bytes))) => {
-                wait_for_dictation(&app).await;
-                replace_and_restart(&app, &update, bytes).await
-            }
+        let result = match find(&app).await {
+            Ok(Some(update)) => match download(&update).await {
+                Ok(bytes) => replace_and_restart(&app, &update, bytes, Start::ByClick).await,
+                Err(e) => Err(e),
+            },
             Ok(None) => {
                 change(&app, |status| *status = UpdateStatus::default());
                 Ok(())
@@ -329,7 +465,7 @@ pub fn install(app: &AppHandle) {
         };
         if let Err(e) = result {
             warn!("Could not update: {e}");
-            change(&app, |status| status.installing = false);
+            change(&app, |status| status.stage = UpdateStage::Idle);
             notices::raise(
                 &app,
                 Notice::new(NoticeCode::UpdateFailed, NoticeSource::Update)
@@ -339,35 +475,108 @@ pub fn install(app: &AppHandle) {
     });
 }
 
-/// `None` if there turned out to be nothing newer.
-async fn download(app: &AppHandle) -> tauri_plugin_updater::Result<Option<(Update, Vec<u8>)>> {
-    let Some(update) = find(app).await? else {
-        return Ok(None);
-    };
-    let bytes = update.download(|_, _| {}, || {}).await?;
-    // Here and not right before installing: it takes a moment, in which a
-    // dictation could start.
-    #[cfg(target_os = "macos")]
-    let bytes = {
-        let version = update.version.clone();
-        tauri::async_runtime::spawn_blocking(move || verify(&bytes, &version).map(|()| bytes))
-            .await
-            .map_err(std::io::Error::other)??
-    };
-    Ok(Some((update, bytes)))
+/// Who started an update.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    ByItself,
+    ByClick,
 }
 
-/// The restart would lose what is being said.
-async fn wait_for_dictation(app: &AppHandle) {
-    while tray::dictation_in_progress(app) {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+/// An update that passed `verify`.
+struct Checked {
+    bytes: Vec<u8>,
+    /// It has another bundle identifier, so macOS takes it for another app.
+    renamed: bool,
+}
+
+async fn download(update: &Update) -> tauri_plugin_updater::Result<Checked> {
+    let too_big = Notify::new();
+    let mut size = 0;
+    let download = update.download(
+        |chunk, _| {
+            size += chunk;
+            if size > MAX_DOWNLOAD {
+                too_big.notify_one();
+            }
+        },
+        || {},
+    );
+    let bytes = in_time(DOWNLOAD_TIMEOUT, unless_too_big(&too_big, download)).await?;
+    // Already here, so that a wrong download fails before it waits for anything.
+    verified(update, bytes).await
+}
+
+/// Returns what it was given, once macOS has confirmed it.
+async fn verified(update: &Update, bytes: Vec<u8>) -> tauri_plugin_updater::Result<Checked> {
+    #[cfg(target_os = "macos")]
+    let checked = {
+        let version = update.version.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            verify(&bytes, &version).map(|identifier| Checked {
+                bytes,
+                renamed: identifier != IDENTIFIER,
+            })
+        })
+        .await
+        .map_err(std::io::Error::other)??
+    };
+    #[cfg(not(target_os = "macos"))]
+    let checked = {
+        let _ = update;
+        Checked {
+            bytes,
+            renamed: false,
+        }
+    };
+    Ok(checked)
+}
+
+/// Drops `download` as soon as it says that it got too much.
+async fn unless_too_big<T>(
+    too_big: &Notify,
+    download: impl std::future::Future<Output = tauri_plugin_updater::Result<T>>,
+) -> tauri_plugin_updater::Result<T> {
+    tokio::select! {
+        biased;
+        () = too_big.notified() => {
+            Err(std::io::Error::other("the update is bigger than Parrot can be").into())
+        }
+        result = download => result,
+    }
+}
+
+/// A restart would lose what is being said. One that nobody clicked for also waits
+/// until every window is closed.
+fn may_restart(app: &AppHandle, start: Start) -> bool {
+    match start {
+        Start::ByItself => is_unattended(app),
+        Start::ByClick => !tray::dictation_in_progress(app),
+    }
+}
+
+/// Returns `false` if Auto-update was turned off meanwhile.
+async fn wait_for_restart(app: &AppHandle, start: Start) -> bool {
+    loop {
+        if start == Start::ByItself && !auto_update_is_on(app) {
+            return false;
+        }
+        if may_restart(app, start) {
+            return true;
+        }
+        tokio::time::sleep(WAIT_STEP).await;
     }
 }
 
 /// What macOS must confirm about an update: it's Parrot, from its developer, and
 /// Apple has checked it.
 #[cfg(target_os = "macos")]
-const REQUIREMENT: &str = "=identifier \"co.superdone.say\" and anchor apple generic \
+const IDENTIFIER: &str = "co.superdone.say";
+
+/// Parrot was called Say, and its identifier still says so. A later version will
+/// have the second one, which only a Parrot that knows it can update to.
+#[cfg(target_os = "macos")]
+const REQUIREMENT: &str = "=(identifier \"co.superdone.say\" or \
+    identifier \"co.superdone.parrot\") and anchor apple generic \
     and certificate leaf[subject.OU] = \"6HY86HTCHT\" and notarized";
 
 /// The updater's own signature covers the archive, but not which version it is:
@@ -375,7 +584,7 @@ const REQUIREMENT: &str = "=identifier \"co.superdone.say\" and anchor apple gen
 /// an old Parrot as a new one. The app is unpacked aside, so a wrong one never
 /// touches the installed copy.
 #[cfg(target_os = "macos")]
-fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
+fn verify(archive: &[u8], version: &str) -> std::io::Result<String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -404,7 +613,7 @@ fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<()> {
+fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<String> {
     use std::process::Command;
 
     let signature = Command::new("/usr/bin/codesign")
@@ -419,28 +628,55 @@ fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<(
         )));
     }
     // Part of what the signature covers.
-    let plist = Command::new("/usr/libexec/PlistBuddy")
-        .args(["-c", "Print :CFBundleShortVersionString"])
-        .arg(app.join("Contents/Info.plist"))
-        .output()?;
-    let found = String::from_utf8_lossy(&plist.stdout).trim().to_string();
+    let plist = |key: &str| -> std::io::Result<String> {
+        let value = Command::new("/usr/libexec/PlistBuddy")
+            .arg("-c")
+            .arg(format!("Print :{key}"))
+            .arg(app.join("Contents/Info.plist"))
+            .output()?;
+        Ok(String::from_utf8_lossy(&value.stdout).trim().to_string())
+    };
+    let found = plist("CFBundleShortVersionString")?;
     if found != version {
         return Err(std::io::Error::other(format!(
             "the update is Parrot {found}, not {version}"
         )));
     }
-    Ok(())
+    plist("CFBundleIdentifier")
 }
 
-/// Only returns if it fails.
+/// Only returns if it fails, or if Auto-update was turned off before it could go in.
 async fn replace_and_restart(
     app: &AppHandle,
     update: &Update,
-    bytes: Vec<u8>,
+    mut checked: Checked,
+    start: Start,
 ) -> tauri_plugin_updater::Result<()> {
-    update.install(bytes)?;
-    // One may have started while the app was being replaced.
-    wait_for_dictation(app).await;
+    loop {
+        if !wait_for_restart(app, start).await {
+            return Ok(());
+        }
+        // Once more, because the wait may have been long.
+        checked = verified(update, checked.bytes).await?;
+        // That takes a moment, in which a dictation could start.
+        if may_restart(app, start) && (start == Start::ByClick || auto_update_is_on(app)) {
+            break;
+        }
+    }
+    // Only this app can take its login item back, the renamed one adds its own.
+    let login_item = checked
+        .renamed
+        .then(|| autostart::hand_over_login_item(app));
+    if let Err(e) = update.install(checked.bytes) {
+        if let Some(enabled) = login_item {
+            autostart::take_back_login_item(app, enabled);
+        }
+        return Err(e);
+    }
+    // The new one is in place, so only a dictation can still hold it up.
+    while tray::dictation_in_progress(app) {
+        tokio::time::sleep(WAIT_STEP).await;
+    }
     info!("Updated to {}, restarting", update.version);
     std::env::set_var(UPDATED_TO, &update.version);
     if main_window_is_open(app) {
@@ -469,7 +705,7 @@ mod tests {
 
     /// An app signed without a developer, as anyone can make one.
     #[cfg(target_os = "macos")]
-    fn signed_app(folder: &Path, version: &str) -> std::path::PathBuf {
+    fn signed_app(folder: &Path, version: &str, identifier: &str) -> std::path::PathBuf {
         let app = folder.join("Parrot.app");
         let contents = app.join("Contents");
         std::fs::create_dir_all(contents.join("MacOS")).unwrap();
@@ -479,7 +715,7 @@ mod tests {
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
                 <key>CFBundleExecutable</key><string>Parrot</string>
-                <key>CFBundleIdentifier</key><string>co.superdone.say</string>
+                <key>CFBundleIdentifier</key><string>{identifier}</string>
                 <key>CFBundlePackageType</key><string>APPL</string>
                 <key>CFBundleShortVersionString</key><string>{version}</string>
                 </dict></plist>"#
@@ -499,10 +735,10 @@ mod tests {
     #[test]
     fn takes_only_the_version_it_was_promised() {
         let folder = tempfile::tempdir().unwrap();
-        let app = signed_app(folder.path(), "0.1.9");
+        let app = signed_app(folder.path(), "0.1.9", IDENTIFIER);
         let parrot = "=identifier \"co.superdone.say\"";
 
-        verify_app(&app, "0.1.9", parrot).unwrap();
+        assert_eq!(verify_app(&app, "0.1.9", parrot).unwrap(), IDENTIFIER);
         let old = verify_app(&app, "0.3.0", parrot).unwrap_err().to_string();
         assert!(old.contains("is Parrot 0.1.9, not 0.3.0"), "{old}");
 
@@ -512,9 +748,29 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn takes_an_update_under_either_of_its_two_identifiers() {
+        // The test apps have no developer, so only the part about the identifier.
+        let (names, developer) = REQUIREMENT.split_once(" and ").unwrap();
+        assert!(developer.starts_with("anchor apple generic"), "{developer}");
+        for (identifier, good) in [
+            (IDENTIFIER, true),
+            ("co.superdone.parrot", true),
+            ("co.superdone.parrot2", false),
+            ("com.example.parrot", false),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            let app = signed_app(folder.path(), "0.4.0", identifier);
+            let found = verify_app(&app, "0.4.0", names).ok();
+            assert_eq!(found.as_deref(), good.then_some(identifier));
+            assert!(verify_app(&app, "0.4.0", REQUIREMENT).is_err());
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn takes_an_update_only_from_its_developer() {
         let folder = tempfile::tempdir().unwrap();
-        signed_app(folder.path(), "0.3.0");
+        signed_app(folder.path(), "0.3.0", IDENTIFIER);
         let archive = std::process::Command::new("/usr/bin/tar")
             .args(["-czf", "-", "-C"])
             .arg(folder.path())
@@ -579,6 +835,70 @@ mod tests {
     fn never_installs_the_same_release_twice_in_a_row() {
         let mut tries = Tries::after_start(Some("1.0.1".into()));
         assert!(!tries.allow("1.0.1"));
+        // Not even when asked: it would restart again and again.
+        tries.start_over();
+        assert!(!tries.allow("1.0.1"));
         assert!(tries.allow("1.0.2"));
+        assert!(!tries.allow("1.0.1"));
+    }
+
+    #[test]
+    fn tries_again_when_asked() {
+        let mut tries = Tries::after_start(None);
+        assert!(tries.allow("1.0.1"));
+        tries.failed = MAX_TRIES;
+        assert!(!tries.allow("1.0.1"));
+        tries.start_over();
+        assert!(tries.allow("1.0.1"));
+    }
+
+    #[test]
+    fn stops_waiting_for_a_silent_network() {
+        let silent = std::future::pending::<tauri_plugin_updater::Result<()>>();
+        let result = tauri::async_runtime::block_on(async {
+            in_time(Duration::from_millis(10), silent).await
+        });
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn drops_a_download_that_is_too_big() {
+        let too_big = Notify::new();
+        let endless = async {
+            too_big.notify_one();
+            std::future::pending::<tauri_plugin_updater::Result<()>>().await
+        };
+        let run = |work| tauri::async_runtime::block_on(work);
+        assert!(run(unless_too_big(&too_big, endless)).is_err());
+        let quiet = Notify::new();
+        let small = unless_too_big(&quiet, std::future::ready(Ok(1)));
+        assert_eq!(tauri::async_runtime::block_on(small).unwrap(), 1);
+    }
+
+    #[test]
+    fn offers_a_click_only_when_it_is_needed() {
+        let status = |stage| UpdateStatus {
+            version: Some("1.0.1".into()),
+            stage,
+        };
+        use UpdateStage::*;
+        for stage in [Idle, Checking, Failed, NeedsMove] {
+            assert_eq!(status(stage).offered(true), None, "{stage:?}");
+            assert_eq!(status(stage).offered(false), Some("1.0.1"), "{stage:?}");
+        }
+        assert_eq!(status(ByHand).offered(true), Some("1.0.1"));
+        assert_eq!(status(Installing).offered(false), None);
+        assert_eq!(UpdateStatus::default().offered(false), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finds_its_own_bundle() {
+        let bundle = |path: &str| bundle_of(Path::new(path)).map(Path::to_path_buf);
+        assert_eq!(
+            bundle("/Applications/Parrot.app/Contents/MacOS/Parrot"),
+            Some("/Applications/Parrot.app".into())
+        );
+        assert_eq!(bundle("/Users/me/say/target/release/handy"), None);
     }
 }

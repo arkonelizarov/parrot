@@ -40,7 +40,7 @@ Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Ca
 scripts/release.sh notes.md
 ```
 
-It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again. `.github/workflows/release.yml` is Handy's and needs secrets this repository doesn't have.
+It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
 
 ## Icons
 

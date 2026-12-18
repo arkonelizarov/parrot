@@ -17,6 +17,13 @@
     "autoUpdate": "Auto-update",
     "autoUpdateOn": "Auto-update on, {{version}}",
     "autoUpdateOff": "Auto-update off, {{version}}",
+    "updateNote": {
+      "checking": "Checking…",
+      "upToDate": "Up to date · {{version}}",
+      "installing": "Updating to {{version}}…",
+      "failed": "Could not update",
+      "needsMove": "Move Parrot to Applications to update"
+    },
     "quit": "Quit",
     "shortcut": {
       "how": "Hold to talk, or press to start and stop.",
@@ -149,7 +156,12 @@
     "autoLaunchOff": "Auto-launch off",
     "autoUpdate": "Auto-update",
     "autoUpdateOn": "Auto-update on, {{version}}",
-    "autoUpdateOff": "Auto-update off, {{version}}"
+    "autoUpdateOff": "Auto-update off, {{version}}",
+    "updateChecking": "Checking…",
+    "updateUpToDate": "Up to date · {{version}}",
+    "updateInstalling": "Updating to {{version}}…",
+    "updateFailed": "Could not update",
+    "updateNeedsMove": "Move Parrot to Applications to update"
   },
   "onboarding": {
     "demo": {

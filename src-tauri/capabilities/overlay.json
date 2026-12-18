@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
-  "description": "The overlay only listens",
+  "description": "The overlay listens, and can cancel a dictation or close a notice",
   "windows": ["recording_overlay"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "allow-get-app-settings",
+    "allow-cancel-operation",
+    "allow-dismiss-overlay-notice"
+  ]
 }

@@ -1620,10 +1620,23 @@ export type TranscriptionOutcome =
  */
 "failed"
 export type TypingTool = "auto" | "wtype" | "kwtype" | "dotool" | "ydotool" | "xdotool"
+export type UpdateStage = "idle" | "checking" | 
 /**
- * The release to offer, if there is one, and whether it's being installed.
+ * For a moment after a check.
  */
-export type UpdateStatus = { version: string | null; installing: boolean }
+"up_to_date" | "installing" | "failed" | 
+/**
+ * macOS runs a fresh download from a place where it can't be replaced.
+ */
+"needs_move" | 
+/**
+ * Only a click can install it: that may ask for the password of the Mac.
+ */
+"by_hand"
+/**
+ * The newer release, if there is one, and what is being done about updates.
+ */
+export type UpdateStatus = { version: string | null; stage: UpdateStage }
 export type VadBackend = "silero" | "earshot"
 export type WindowsMicrophonePermissionStatus = { supported: boolean; overall_access: PermissionAccess; device_access: PermissionAccess; app_access: PermissionAccess; desktop_app_access: PermissionAccess }
 

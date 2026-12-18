@@ -41,6 +41,36 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     }
 }
 
+/// Before an update that macOS takes for another app: gives up the login item of
+/// this one, which nobody else can do later. Returns the setting as it was. Someone
+/// who switched the item off in System Settings gets it as the setting, because the
+/// new app can't see that.
+pub fn hand_over_login_item(app: &AppHandle) -> bool {
+    let mut settings = crate::settings::get_settings(app);
+    let enabled = settings.autostart_enabled;
+    #[cfg(target_os = "macos")]
+    if macos::login_item_api_available() {
+        if enabled && !macos::login_item_is_on() {
+            settings.autostart_enabled = false;
+            crate::settings::write_settings(app, settings);
+        }
+        macos::set_login_item(false);
+    }
+    enabled
+}
+
+/// For when that update didn't work out.
+pub fn take_back_login_item(app: &AppHandle, enabled: bool) {
+    let mut settings = crate::settings::get_settings(app);
+    // Only what `hand_over_login_item` has turned off wasn't on in macOS.
+    let was_on = settings.autostart_enabled;
+    settings.autostart_enabled = enabled;
+    crate::settings::write_settings(app, settings);
+    if was_on {
+        apply_autostart(app, true);
+    }
+}
+
 /// Whether macOS started Parrot as a login item, so nobody asked for its window.
 /// Only answers while the app is launching: call it from `setup`.
 #[cfg(target_os = "macos")]
@@ -90,6 +120,10 @@ mod macos {
                 code == LAUNCHED_AS_LOGIN_ITEM
             })
         }
+    }
+
+    pub fn login_item_is_on() -> bool {
+        unsafe { SMAppService::mainAppService().status() == SMAppServiceStatus::Enabled }
     }
 
     /// Register or unregister the app as a login item, skipping the call when

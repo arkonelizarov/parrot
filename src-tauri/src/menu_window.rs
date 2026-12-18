@@ -16,6 +16,7 @@ use tauri::{AppHandle, Manager};
 use crate::managers::history::HistoryManager;
 use crate::settings::{self, AppSettings, ShortcutActivation};
 use crate::tray_i18n::TrayStrings;
+use crate::updates::UpdateStage;
 use crate::{clipboard, shortcut, tray, updates};
 
 // All of these must be called on the main thread.
@@ -198,6 +199,9 @@ fn state<'a>(
         .replace("{{keys}}", &keycaps(&inputs.shortcut)),
     };
     let version = |text: &str, version: &str| text.replace("{{version}}", version);
+    let by_click = inputs.update.offered(inputs.auto_update).is_some();
+    // With Auto-update on, its tip says so.
+    let installing = inputs.update.stage == UpdateStage::Installing && !inputs.auto_update;
     MenuState {
         title,
         hint,
@@ -207,8 +211,9 @@ fn state<'a>(
             .update
             .version
             .as_ref()
+            .filter(|_| by_click || installing)
             .map(|out| version(&strings.update_out, out)),
-        installing: inputs.update.installing,
+        installing,
         recent: recent
             .iter()
             .map(|(id, line)| Recent { id: *id, line })
@@ -230,10 +235,27 @@ fn state<'a>(
             "autoLaunchOn": strings.auto_launch_on,
             "autoLaunchOff": strings.auto_launch_off,
             "autoUpdate": strings.auto_update,
-            "autoUpdateOn": version(&strings.auto_update_on, &inputs.version),
+            "autoUpdateOn": update_tip(inputs, strings),
             "autoUpdateOff": version(&strings.auto_update_off, &inputs.version),
         }),
     }
+}
+
+/// What the tip of Auto-update says while that is on.
+fn update_tip(inputs: &Inputs, strings: &TrayStrings) -> String {
+    let text = match inputs.update.stage {
+        UpdateStage::Idle | UpdateStage::ByHand => &strings.auto_update_on,
+        UpdateStage::Checking => &strings.update_checking,
+        UpdateStage::UpToDate => &strings.update_up_to_date,
+        UpdateStage::Installing => &strings.update_installing,
+        UpdateStage::Failed => &strings.update_failed,
+        UpdateStage::NeedsMove => &strings.update_needs_move,
+    };
+    let version = match (inputs.update.stage, &inputs.update.version) {
+        (UpdateStage::Installing, Some(newer)) => newer,
+        _ => &inputs.version,
+    };
+    text.replace("{{version}}", version)
 }
 
 /// "option+space" as "⌥ Space", like `keycapLabel` in `keyboard.ts`.
@@ -389,6 +411,23 @@ mod tests {
         assert_eq!(shown["update"], "Parrot 2.0.0 is out");
         assert_eq!(shown["strings"]["autoUpdateOff"], "Auto-update off, 1.2.3");
         assert!(!shown.to_string().contains("{{"));
+
+        // Auto-update needs no button, and says what it is doing in its tip.
+        inputs.auto_update = true;
+        for (stage, tip) in [
+            (UpdateStage::Idle, "Auto-update on, 1.2.3"),
+            (UpdateStage::Checking, "Checking…"),
+            (UpdateStage::UpToDate, "Up to date · 1.2.3"),
+            (UpdateStage::Installing, "Updating to 2.0.0…"),
+            (UpdateStage::Failed, "Could not update"),
+        ] {
+            inputs.update.stage = stage;
+            let shown = json(&inputs, false);
+            assert_eq!(shown["strings"]["autoUpdateOn"], tip);
+            assert_eq!(shown["update"], serde_json::Value::Null, "{stage:?}");
+        }
+        inputs.update.stage = UpdateStage::ByHand;
+        assert_eq!(json(&inputs, false)["update"], "Parrot 2.0.0 is out");
 
         // The Swift side asks for its texts by name.
         let swift = include_str!("../swift/menu_window.swift");

@@ -17,6 +17,52 @@ fn is_plain_file_name(name: &str) -> bool {
     matches!(parts.next(), Some(Component::Normal(part)) if part == name) && parts.next().is_none()
 }
 
+/// Opens the database so that what is deleted from it is overwritten.
+fn open_database(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    // Answers with the new value, so not `pragma_update`.
+    conn.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
+    Ok(conn)
+}
+
+/// "Prrt", in the database's `application_id` once `rewrite_once` is done.
+const REWRITTEN: i32 = i32::from_be_bytes(*b"Prrt");
+
+/// Rewrites the file, so that it is all as `open_database` keeps it.
+fn rewrite_once(conn: &Connection) -> Result<()> {
+    let mark: i32 = conn.pragma_query_value(None, "application_id", |row| row.get(0))?;
+    if mark != REWRITTEN {
+        conn.execute_batch("VACUUM")?;
+        conn.pragma_update(None, "application_id", REWRITTEN)?;
+        info!("Rewrote the history");
+    }
+    Ok(())
+}
+
+/// Deletes an entry and its recording. The entry stays if the recording can't be
+/// deleted, so that it can be tried again.
+fn delete_with_recording(
+    conn: &Connection,
+    recordings_dir: &Path,
+    id: i64,
+    file_name: &str,
+) -> Result<()> {
+    // Any other name can't be a recording of ours, so there is only the entry.
+    if is_plain_file_name(file_name) {
+        match fs::remove_file(recordings_dir.join(file_name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(anyhow!("Failed to delete recording {file_name}: {e}"));
+            }
+            _ => {}
+        }
+    }
+    conn.execute(
+        "DELETE FROM transcription_history WHERE id = ?1",
+        params![id],
+    )?;
+    Ok(())
+}
+
 /// Database migrations for transcription history.
 /// Each migration is applied in order. The library tracks which migrations
 /// have been applied using SQLite's user_version pragma.
@@ -137,7 +183,7 @@ impl HistoryManager {
     fn init_database(&self) -> Result<()> {
         info!("Initializing database at {:?}", self.db_path);
 
-        let mut conn = Connection::open(&self.db_path)?;
+        let mut conn = open_database(&self.db_path)?;
 
         // Handle migration from tauri-plugin-sql to rusqlite_migration
         // tauri-plugin-sql used _sqlx_migrations table, rusqlite_migration uses user_version pragma
@@ -166,6 +212,11 @@ impl HistoryManager {
             );
         } else {
             debug!("Database already at latest version {}", version_after);
+        }
+
+        // History works without it, and the next start tries again.
+        if let Err(e) = rewrite_once(&conn) {
+            warn!("Failed to rewrite the history: {e}");
         }
 
         Ok(())
@@ -264,7 +315,7 @@ impl HistoryManager {
     }
 
     fn get_connection(&self) -> Result<Connection> {
-        Ok(Connection::open(&self.db_path)?)
+        open_database(&self.db_path)
     }
 
     fn map_history_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryEntry> {
@@ -534,40 +585,21 @@ impl HistoryManager {
         .filter(|text| !text.trim().is_empty())
     }
 
-    fn delete_entries_and_files(&self, entries: &[(i64, String)]) -> Result<usize> {
+    /// Deletes what it can, and returns the ids that are gone.
+    fn delete_entries_and_files(&self, entries: &[(i64, String)]) -> Result<Vec<i64>> {
         if entries.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
-
         let conn = self.get_connection()?;
-        let mut deleted_count = 0;
-
-        for (id, file_name) in entries {
-            // Delete database entry
-            conn.execute(
-                "DELETE FROM transcription_history WHERE id = ?1",
-                params![id],
-            )?;
-
-            // Delete WAV file
-            let file_path = match self.get_audio_file_path(file_name) {
-                Ok(path) => path,
-                Err(e) => {
-                    error!("{e}");
-                    continue;
-                }
-            };
-            if file_path.exists() {
-                if let Err(e) = fs::remove_file(&file_path) {
-                    error!("Failed to delete WAV file {}: {}", file_name, e);
-                } else {
-                    debug!("Deleted old WAV file: {}", file_name);
-                    deleted_count += 1;
-                }
-            }
-        }
-
-        Ok(deleted_count)
+        Ok(entries
+            .iter()
+            .filter(|(id, file_name)| {
+                delete_with_recording(&conn, &self.recordings_dir, *id, file_name)
+                    .inspect_err(|e| error!("{e}"))
+                    .is_ok()
+            })
+            .map(|(id, _)| *id)
+            .collect())
     }
 
     fn cleanup_by_count(&self, limit: usize) -> Result<()> {
@@ -590,7 +622,7 @@ impl HistoryManager {
 
         if entries.len() > limit {
             let entries_to_delete = &entries[limit..];
-            let deleted_count = self.delete_entries_and_files(entries_to_delete)?;
+            let deleted_count = self.delete_entries_and_files(entries_to_delete)?.len();
 
             if deleted_count > 0 {
                 debug!("Cleaned up {} old history entries by count", deleted_count);
@@ -628,7 +660,7 @@ impl HistoryManager {
             entries_to_delete.push(row?);
         }
 
-        let deleted_count = self.delete_entries_and_files(&entries_to_delete)?;
+        let deleted_count = self.delete_entries_and_files(&entries_to_delete)?.len();
 
         if deleted_count > 0 {
             debug!(
@@ -762,26 +794,9 @@ impl HistoryManager {
     pub async fn delete_entry(&self, id: i64) -> Result<()> {
         let conn = self.get_connection()?;
 
-        // Get the entry to find the file name
         if let Some(entry) = self.get_entry_by_id(id).await? {
-            // Delete the audio file first
-            // The entry goes even if its file can't.
-            match self.get_audio_file_path(&entry.file_name) {
-                Ok(path) if path.exists() => {
-                    if let Err(e) = fs::remove_file(&path) {
-                        error!("Failed to delete audio file {}: {}", entry.file_name, e);
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => error!("{e}"),
-            }
+            delete_with_recording(&conn, &self.recordings_dir, id, &entry.file_name)?;
         }
-
-        // Delete from database
-        conn.execute(
-            "DELETE FROM transcription_history WHERE id = ?1",
-            params![id],
-        )?;
 
         debug!("Deleted history entry with id: {}", id);
 
@@ -794,8 +809,8 @@ impl HistoryManager {
         Ok(())
     }
 
-    /// Deletes every entry and its recording.
-    pub fn delete_all(&self) -> Result<usize> {
+    /// Deletes every entry and its recording. Fails if any had to stay.
+    pub fn delete_all(&self) -> Result<()> {
         let conn = self.get_connection()?;
         let mut stmt = conn.prepare("SELECT id, file_name FROM transcription_history")?;
         let entries = stmt
@@ -804,15 +819,18 @@ impl HistoryManager {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
-        self.delete_entries_and_files(&entries)?;
-        for (id, _) in &entries {
+        let deleted = self.delete_entries_and_files(&entries)?;
+        for id in &deleted {
             if let Err(e) = (HistoryUpdatePayload::Deleted { id: *id }).emit(&self.app_handle) {
                 error!("Failed to emit history-updated event: {}", e);
             }
         }
-        debug!("Deleted all {} history entries", entries.len());
+        debug!("Deleted {} of {} entries", deleted.len(), entries.len());
         crate::tray::update_tray_menu(&self.app_handle);
-        Ok(entries.len())
+        match entries.len() - deleted.len() {
+            0 => Ok(()),
+            left => Err(anyhow!("{left} entries could not be deleted")),
+        }
     }
 
     fn format_timestamp_title(&self, timestamp: i64) -> String {
@@ -829,6 +847,97 @@ impl HistoryManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SECRET: &str = "a text nobody should find again";
+
+    fn holds_the_secret(path: &Path) -> bool {
+        fs::read(path)
+            .unwrap()
+            .windows(SECRET.len())
+            .any(|part| part == SECRET.as_bytes())
+    }
+
+    /// A database file with enough entries to fill several pages.
+    fn fill_database(conn: &mut Connection) {
+        HistoryManager::apply_migrations(conn).unwrap();
+        for n in 0..200 {
+            insert_entry(conn, n, SECRET, None);
+        }
+    }
+
+    #[test]
+    fn a_deleted_text_is_gone_from_the_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("history.db");
+        let mut conn = open_database(&path).unwrap();
+        fill_database(&mut conn);
+        assert!(holds_the_secret(&path));
+
+        conn.execute("DELETE FROM transcription_history", [])
+            .unwrap();
+        assert!(!holds_the_secret(&path));
+    }
+
+    #[test]
+    fn an_older_file_is_rewritten_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("history.db");
+        let mut conn = Connection::open(&path).unwrap();
+        fill_database(&mut conn);
+        insert_entry(&conn, 1000, "kept", None);
+        conn.execute(
+            "DELETE FROM transcription_history WHERE timestamp < 1000",
+            [],
+        )
+        .unwrap();
+        let version = user_version(&conn);
+        assert!(holds_the_secret(&path));
+
+        rewrite_once(&conn).unwrap();
+        assert!(!holds_the_secret(&path));
+        assert_eq!(user_version(&conn), version);
+        let entry = HistoryManager::get_latest_entry_with_conn(&conn)
+            .unwrap()
+            .unwrap();
+        assert_eq!((entry.id, entry.transcription_text.as_str()), (201, "kept"));
+        let mark: i32 = conn
+            .pragma_query_value(None, "application_id", |row| row.get(0))
+            .unwrap();
+        assert_eq!(mark, REWRITTEN);
+    }
+
+    #[test]
+    fn an_entry_stays_while_its_recording_cannot_be_deleted() {
+        let folder = tempfile::tempdir().unwrap();
+        let conn = setup_conn();
+        let count = || -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM transcription_history", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        insert_entry(&conn, 1, "text", None);
+
+        // A folder can't be deleted as a file.
+        let recording = folder.path().join("1.wav");
+        fs::create_dir(&recording).unwrap();
+        assert!(delete_with_recording(&conn, folder.path(), 1, "1.wav").is_err());
+        assert_eq!(count(), 1);
+
+        fs::remove_dir(&recording).unwrap();
+        fs::write(&recording, "sound").unwrap();
+        delete_with_recording(&conn, folder.path(), 1, "1.wav").unwrap();
+        assert_eq!(count(), 0);
+        assert!(!recording.exists());
+
+        // Already deleted in Finder, or not a name of ours.
+        for name in ["2.wav", "../1.wav"] {
+            insert_entry(&conn, 2, "text", None);
+            let id = conn.last_insert_rowid();
+            delete_with_recording(&conn, folder.path(), id, name).unwrap();
+            assert_eq!(count(), 0, "{name}");
+        }
+    }
 
     #[test]
     fn a_recording_is_named_by_a_plain_file_name() {
