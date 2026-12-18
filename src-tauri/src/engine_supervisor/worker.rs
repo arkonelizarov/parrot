@@ -41,7 +41,7 @@ pub fn run() -> i32 {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
     }
     #[cfg(unix)]
-    ignore_app_signals();
+    crate::signal_handle::ignore_user_signals();
     #[cfg(target_os = "linux")]
     set_process_name();
     // Take the real stdout for the protocol before any native code runs, and
@@ -459,18 +459,6 @@ fn init_logger() {
         .unwrap_or(LevelFilter::Info);
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(level);
-    }
-}
-
-/// SIGUSR2 toggles transcription in the app (and WebKitGTK uses SIGUSR1).
-/// Aimed at Handy by name, e.g. the README's `pkill -USR2 -n handy`, one
-/// can reach this worker instead, and its default action would kill it.
-#[cfg(unix)]
-fn ignore_app_signals() {
-    // SAFETY: setting a signal's disposition to SIG_IGN has no preconditions.
-    unsafe {
-        libc::signal(libc::SIGUSR1, libc::SIG_IGN);
-        libc::signal(libc::SIGUSR2, libc::SIG_IGN);
     }
 }
 

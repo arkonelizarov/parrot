@@ -24,6 +24,7 @@ mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod private_files;
 mod renamed;
 #[cfg(target_os = "macos")]
 mod reopen;
@@ -332,6 +333,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     );
     let history_manager =
         Arc::new(HistoryManager::new(app_handle).expect("Failed to initialize history manager"));
+    private_files::close_to_others(app_handle);
     // The window plays recordings from here, and can read no other file.
     if let Err(e) = app_handle
         .asset_protocol_scope()
@@ -353,10 +355,8 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // after permissions are confirmed (on macOS) or after onboarding completes.
     // This matches the pattern used for Enigo initialization.
 
-    // Set up signal handlers for toggling transcription. On Linux, SIGUSR1 is
-    // deliberately not handled — it belongs to WebKitGTK's garbage collector
-    // (#1660) — see signal_handle.rs.
-    #[cfg(unix)]
+    // On Linux a signal toggles transcription, see signal_handle.rs.
+    #[cfg(all(unix, not(target_os = "macos")))]
     signal_handle::setup_signal_handler(app_handle.clone());
 
     // The macOS activation policy for a start-hidden launch is applied before
@@ -761,6 +761,9 @@ pub fn run(mut cli_args: CliArgs) {
     // instead of accumulating in malloc arenas (#1792). No-op off Linux/glibc.
     memory::init_allocator();
 
+    #[cfg(target_os = "macos")]
+    signal_handle::ignore_user_signals();
+
     // Detect portable mode before anything else
     portable::init();
     #[cfg(target_os = "macos")]
@@ -1006,11 +1009,15 @@ pub fn run(mut cli_args: CliArgs) {
     // instance instead.
     if !headless_mode {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            #[cfg(not(target_os = "macos"))]
             if args.iter().any(|a| a == "--toggle-transcription") {
                 signal_handle::send_transcription_input(app, "transcribe", "CLI");
+                return;
             } else if args.iter().any(|a| a == "--toggle-post-process") {
                 signal_handle::send_transcription_input(app, "transcribe_with_post_process", "CLI");
-            } else if args.iter().any(|a| a == "--cancel") {
+                return;
+            }
+            if args.iter().any(|a| a == "--cancel") {
                 crate::utils::cancel_current_operation(app);
             } else {
                 // A second process was launched without remote-control flags
@@ -1183,6 +1190,7 @@ pub fn run(mut cli_args: CliArgs) {
 
             // Handy wasn't running, so no single-instance callback handles this flag; do it here (#2554).
             // Must stay at the end of setup(): recording starts immediately and needs the managers, tray and overlay.
+            #[cfg(not(target_os = "macos"))]
             if cli_args.toggle_transcription {
                 signal_handle::send_transcription_input(&app_handle, "transcribe", "CLI");
             } else if cli_args.toggle_post_process {

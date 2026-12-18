@@ -5,8 +5,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
@@ -61,6 +63,92 @@ fn delete_with_recording(
         params![id],
     )?;
     Ok(())
+}
+
+/// The names of recordings that History doesn't have yet.
+type Unsaved = Arc<Mutex<HashSet<String>>>;
+
+/// A recording on its way into History. Deleted when dropped, unless it got there.
+pub struct NewRecording {
+    path: PathBuf,
+    file_name: String,
+    unsaved: Unsaved,
+    kept: bool,
+}
+
+impl NewRecording {
+    fn new(recordings_dir: &Path, file_name: &str, unsaved: &Unsaved) -> Self {
+        unsaved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file_name.to_string());
+        Self {
+            path: recordings_dir.join(file_name),
+            file_name: file_name.to_string(),
+            unsaved: Arc::clone(unsaved),
+            kept: false,
+        }
+    }
+
+    /// For when its entry is saved.
+    pub fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for NewRecording {
+    fn drop(&mut self) {
+        if !self.kept {
+            match fs::remove_file(&self.path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    error!("Failed to delete recording {}: {e}", self.file_name);
+                }
+                _ => {}
+            }
+        }
+        self.unsaved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.file_name);
+    }
+}
+
+/// The recording a file in the folder is, or was going to be.
+fn recording_name(file_name: &str) -> Option<&str> {
+    let name = file_name.strip_suffix(".partial").unwrap_or(file_name);
+    (name.starts_with("handy-") && name.ends_with(".wav")).then_some(name)
+}
+
+/// Deletes the recordings that no entry has, which nobody could find to delete.
+fn delete_stray_recordings(
+    conn: &Connection,
+    recordings_dir: &Path,
+    unsaved: &Unsaved,
+) -> Result<usize> {
+    // In this order: a recording leaves `unsaved` only after its entry is saved.
+    let mut stray = Vec::new();
+    for file in fs::read_dir(recordings_dir)? {
+        let file = file?;
+        if let (true, Ok(name)) = (file.file_type()?.is_file(), file.file_name().into_string()) {
+            if recording_name(&name).is_some() {
+                stray.push(name);
+            }
+        }
+    }
+    {
+        let unsaved = unsaved.lock().unwrap_or_else(PoisonError::into_inner);
+        stray.retain(|name| recording_name(name).is_some_and(|name| !unsaved.contains(name)));
+    }
+    let saved = conn
+        .prepare("SELECT file_name FROM transcription_history")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<HashSet<String>>>()?;
+    stray.retain(|name| !saved.contains(name));
+
+    for name in &stray {
+        fs::remove_file(recordings_dir.join(name))?;
+    }
+    Ok(stray.len())
 }
 
 /// Database migrations for transcription history.
@@ -145,6 +233,7 @@ pub struct HistoryManager {
     app_handle: AppHandle,
     recordings_dir: PathBuf,
     db_path: PathBuf,
+    unsaved: Unsaved,
 }
 
 /// A transcription's language as its two columns.
@@ -172,10 +261,12 @@ impl HistoryManager {
             app_handle: app_handle.clone(),
             recordings_dir,
             db_path,
+            unsaved: Unsaved::default(),
         };
 
         // Initialize database and run migrations synchronously
         manager.init_database()?;
+        manager.delete_stray_recordings();
 
         Ok(manager)
     }
@@ -338,6 +429,22 @@ impl HistoryManager {
         })
     }
 
+    /// Takes charge of a recording before its file is written.
+    pub fn new_recording(&self, file_name: &str) -> NewRecording {
+        NewRecording::new(&self.recordings_dir, file_name, &self.unsaved)
+    }
+
+    fn delete_stray_recordings(&self) {
+        let deleted = self
+            .get_connection()
+            .and_then(|conn| delete_stray_recordings(&conn, &self.recordings_dir, &self.unsaved));
+        match deleted {
+            Ok(0) => {}
+            Ok(count) => info!("Deleted {count} recordings that History doesn't have"),
+            Err(e) => warn!("Failed to look for recordings that History doesn't have: {e}"),
+        }
+    }
+
     pub fn recordings_dir(&self) -> &std::path::Path {
         &self.recordings_dir
     }
@@ -369,7 +476,10 @@ impl HistoryManager {
             language_source,
         })?;
 
-        self.cleanup_old_entries()?;
+        // The entry is saved all the same.
+        if let Err(e) = self.cleanup_old_entries() {
+            error!("Failed to delete old history entries: {e}");
+        }
 
         Ok(entry)
     }
@@ -826,6 +936,7 @@ impl HistoryManager {
             }
         }
         debug!("Deleted {} of {} entries", deleted.len(), entries.len());
+        self.delete_stray_recordings();
         crate::tray::update_tray_menu(&self.app_handle);
         match entries.len() - deleted.len() {
             0 => Ok(()),
@@ -937,6 +1048,61 @@ mod tests {
             delete_with_recording(&conn, folder.path(), id, name).unwrap();
             assert_eq!(count(), 0, "{name}");
         }
+    }
+
+    #[test]
+    fn a_new_recording_stays_only_if_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let unsaved = Unsaved::default();
+        for keep in [false, true] {
+            let recording = NewRecording::new(folder.path(), "handy-1.wav", &unsaved);
+            let path = folder.path().join("handy-1.wav");
+            fs::write(&path, "sound").unwrap();
+            assert!(unsaved.lock().unwrap().contains("handy-1.wav"));
+            if keep {
+                recording.keep();
+            } else {
+                drop(recording);
+            }
+            assert_eq!(path.exists(), keep);
+            assert!(unsaved.lock().unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_recordings_without_an_entry_are_stray() {
+        let folder = tempfile::tempdir().unwrap();
+        let conn = setup_conn();
+        insert_entry(&conn, 1, "text", None);
+        conn.execute(
+            "UPDATE transcription_history SET file_name = 'handy-saved.wav'",
+            [],
+        )
+        .unwrap();
+        let unsaved = Unsaved::default();
+        let recording = NewRecording::new(folder.path(), "handy-file-2.wav", &unsaved);
+        let kept = [
+            "handy-saved.wav",
+            "handy-file-2.wav",
+            "handy-file-2.wav.partial",
+            "music.wav",
+            "handy-notes.txt",
+        ];
+        for name in kept
+            .iter()
+            .chain(&["handy-3.wav", "handy-file-4.wav.partial"])
+        {
+            fs::write(folder.path().join(name), "sound").unwrap();
+        }
+        fs::create_dir(folder.path().join("handy-5.wav")).unwrap();
+
+        let stray = || delete_stray_recordings(&conn, folder.path(), &unsaved).unwrap();
+        assert_eq!(stray(), 2);
+        assert_eq!(stray(), 0);
+        for name in kept.iter().chain(&["handy-5.wav"]) {
+            assert!(folder.path().join(name).exists(), "{name}");
+        }
+        recording.keep();
     }
 
     #[test]

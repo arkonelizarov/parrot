@@ -61,6 +61,18 @@ pub(crate) fn write_text_to_clipboard(app_handle: &AppHandle, text: &str) -> Res
         .map_err(|e| format!("Failed to write to clipboard: {}", e))
 }
 
+/// Puts the transcript on the clipboard only to be pasted: on macOS it's marked, so
+/// that clipboard managers don't keep it.
+fn write_transcript_to_paste(app_handle: &AppHandle, text: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app_handle;
+        crate::paste_tx::write_concealed(text)
+    }
+    #[cfg(not(target_os = "macos"))]
+    write_text_to_clipboard(app_handle, text)
+}
+
 fn finish_clipboard_paste(
     paste_result: Result<(), String>,
     paste_delay_after_ms: u64,
@@ -108,7 +120,7 @@ fn paste_via_clipboard(
     };
 
     // Write text to clipboard first
-    if let Err(e) = write_text_to_clipboard(app_handle, text) {
+    if let Err(e) = write_transcript_to_paste(app_handle, text) {
         #[cfg(target_os = "linux")]
         if let Some(saved) = saved_primary {
             crate::primary_selection::restore(saved);

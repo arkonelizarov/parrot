@@ -33,7 +33,7 @@ use crate::tray;
 
 /// Initialize shortcuts using the configured implementation
 pub fn init_shortcuts(app: &AppHandle) {
-    let user_settings = settings::load_or_create_app_settings(app);
+    let user_settings = settings::get_settings(app);
 
     // Check which implementation to use
     match user_settings.keyboard_implementation {

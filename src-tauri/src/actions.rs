@@ -145,14 +145,43 @@ const TRANSCRIPTION_FIELD: &str = "transcription";
 /// characters, which a terminal would act on, and those that turn the direction of
 /// the text, which can make it read differently from what it is.
 fn strip_invisible_chars(s: &str) -> String {
-    s.chars()
-        .filter(|c| match c {
-            '\n' | '\t' => true,
-            '\u{200B}'..='\u{200D}' | '\u{FEFF}' => false,
-            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => false,
-            c => !c.is_control(),
-        })
-        .collect()
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        let len = region_flag_len(rest).unwrap_or(c.len_utf8());
+        let (part, after) = rest.split_at(len);
+        if len > c.len_utf8() || is_visible(c) {
+            out.push_str(part);
+        }
+        rest = after;
+    }
+    out
+}
+
+fn is_visible(c: char) -> bool {
+    match c {
+        '\n' | '\t' => true,
+        '\u{AD}' | '\u{61C}' | '\u{FEFF}' => false,
+        '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' => false,
+        '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' => false,
+        '\u{E0000}'..='\u{E007F}' => false,
+        c => !c.is_control(),
+    }
+}
+
+/// The length of the flag of a region, such as Scotland, that `s` starts with: a
+/// black flag, the region's code in invisible characters, and one that ends it.
+fn region_flag_len(s: &str) -> Option<usize> {
+    let code = s.strip_prefix('\u{1F3F4}')?;
+    ["gbeng", "gbsct", "gbwls"].into_iter().find_map(|region| {
+        let tags: String = region
+            .chars()
+            .filter_map(|c| char::from_u32(0xE0000 + c as u32))
+            .chain(['\u{E007F}'])
+            .collect();
+        code.starts_with(&tags)
+            .then(|| '\u{1F3F4}'.len_utf8() + tags.len())
+    })
 }
 
 /// Strip a leading `<think>...</think>` block. Some endpoints can't disable
@@ -780,7 +809,9 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     // Save WAV concurrently with transcription
                     let sample_count = samples.len();
-                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
+                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp_millis());
+                    // Deleted unless it gets into History.
+                    let recording = hm.new_recording(&file_name);
                     let wav_path = hm.recordings_dir().join(&file_name);
                     let wav_path_for_verify = wav_path.clone();
                     let samples_for_wav = samples.clone();
@@ -865,7 +896,7 @@ impl ShortcutAction for TranscribeAction {
 
                             // Save to history if WAV was saved
                             if wav_saved {
-                                if let Err(err) = hm.save_entry(
+                                match hm.save_entry(
                                     file_name,
                                     transcription,
                                     post_process,
@@ -873,7 +904,8 @@ impl ShortcutAction for TranscribeAction {
                                     processed.post_process_prompt.clone(),
                                     language,
                                 ) {
-                                    error!("Failed to save history entry: {}", err);
+                                    Ok(_) => recording.keep(),
+                                    Err(err) => error!("Failed to save history entry: {}", err),
                                 }
                             }
 
@@ -1004,7 +1036,7 @@ impl ShortcutAction for TranscribeAction {
                             );
                             // Save entry with empty text so user can retry
                             if wav_saved {
-                                if let Err(save_err) = hm.save_entry(
+                                match hm.save_entry(
                                     file_name,
                                     String::new(),
                                     post_process,
@@ -1012,7 +1044,10 @@ impl ShortcutAction for TranscribeAction {
                                     None,
                                     None,
                                 ) {
-                                    error!("Failed to save failed history entry: {}", save_err);
+                                    Ok(_) => recording.keep(),
+                                    Err(save_err) => {
+                                        error!("Failed to save failed history entry: {}", save_err)
+                                    }
                                 }
                             }
                             set_tray_state(&ah, TrayIconState::Idle);
@@ -1254,6 +1289,16 @@ mod tests {
         assert_eq!(
             strip_invisible_chars("one\r\n\ttwo\u{1b}[2J\u{7}\u{8}\u{7f}\u{9b}\0 \u{202e}три é 👍"),
             "one\n\ttwo[2J три é 👍"
+        );
+    }
+
+    #[test]
+    fn hidden_characters_are_taken_out_of_an_answer() {
+        let scotland = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+        let hidden = "\u{E0068}\u{E0069}\u{2060}\u{2064}\u{200E}\u{200F}\u{61C}\u{AD}";
+        assert_eq!(
+            strip_invisible_chars(&format!("a{hidden}b {scotland}{hidden} 🏴{hidden}")),
+            format!("ab {scotland} 🏴")
         );
     }
 

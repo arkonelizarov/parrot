@@ -674,8 +674,9 @@ impl TranscriptionCoordinator {
         );
     }
 
-    /// Send an external trigger (SIGUSR2, CLI flag). Always a toggle press,
+    /// Send an external trigger (SIGUSR2, CLI flag; not on macOS). Always a toggle press,
     /// always exempt from debounce — see [`InputEvent::external`].
+    #[cfg(not(target_os = "macos"))]
     pub fn send_external_input(&self, binding_id: &str, source: &str) {
         self.send(
             binding_id,

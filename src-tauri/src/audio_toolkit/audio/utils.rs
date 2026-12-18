@@ -37,6 +37,7 @@ pub fn save_wav_file<P: AsRef<Path>>(file_path: P, samples: &[f32]) -> Result<()
     };
 
     let mut writer = WavWriter::create(file_path.as_ref(), spec)?;
+    crate::private_files::close_file(file_path.as_ref())?;
 
     // Convert f32 samples to i16 for WAV
     for sample in samples {
