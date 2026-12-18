@@ -141,9 +141,18 @@ struct TranscribeAction {
 /// Field name for structured output JSON schema
 const TRANSCRIPTION_FIELD: &str = "transcription";
 
-/// Strip invisible Unicode characters that some LLMs may insert
+/// Strip what can't be seen in an LLM's answer: invisible characters, control
+/// characters, which a terminal would act on, and those that turn the direction of
+/// the text, which can make it read differently from what it is.
 fn strip_invisible_chars(s: &str) -> String {
-    s.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}'], "")
+    s.chars()
+        .filter(|c| match c {
+            '\n' | '\t' => true,
+            '\u{200B}'..='\u{200D}' | '\u{FEFF}' => false,
+            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' => false,
+            c => !c.is_control(),
+        })
+        .collect()
 }
 
 /// Strip a leading `<think>...</think>` block. Some endpoints can't disable
@@ -1238,6 +1247,14 @@ mod tests {
             let text = strip_invisible_chars(strip_think_block(text));
             assert_eq!(non_blank_post_processed_text(text), None);
         }
+    }
+
+    #[test]
+    fn control_characters_are_taken_out_of_an_answer() {
+        assert_eq!(
+            strip_invisible_chars("one\r\n\ttwo\u{1b}[2J\u{7}\u{8}\u{7f}\u{9b}\0 \u{202e}три é 👍"),
+            "one\n\ttwo[2J три é 👍"
+        );
     }
 
     #[test]
