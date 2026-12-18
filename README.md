@@ -22,7 +22,7 @@ Press a shortcut, talk, and the text appears where your cursor is.
 
 You see your words while you speak, and the last text stays on the clipboard. If the AI doesn't answer, Parrot pastes what you said and tells you why.
 
-**History** keeps your texts and recordings on your Mac, so you can play, copy or delete them. The last three texts are also in the menu bar.
+**History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it. The last three texts are also in the menu bar.
 
 ## Private by design
 
@@ -31,11 +31,11 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 ## Get started
 
 1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip), move it to Applications and open it.
-2. Allow the microphone and Accessibility, and let Parrot download its speech model, about 250 MB.
+2. Allow the microphone, so Parrot can hear you, and Accessibility, so it can type into other apps. Let it download its speech model, about 250 MB.
 3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
 4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.
 
-You can change every shortcut, and the prompt behind each AI one. Parrot needs a Mac with Apple silicon.
+You can change every shortcut, and the prompt behind each AI one. Parrot needs a Mac with Apple silicon and macOS 14 or later.
 
 ## Update
 
@@ -46,6 +46,14 @@ If you have 0.1.5 or older, download Parrot once more, or run this in Terminal:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/arkonelizarov/parrot/main/scripts/update.sh | bash
 ```
+
+## Remove
+
+Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, quit Parrot and move it to the Trash. To remove what it kept as well, delete these folders:
+
+- `~/Library/Application Support/co.superdone.say`: your settings, texts and recordings
+- `~/.cache/huggingface/hub/models--handy-computer--…`: the speech models
+- `co.superdone.say` in `~/Library/Logs`, `~/Library/Caches` and `~/Library/WebKit`
 
 ---
 

@@ -18,6 +18,7 @@ export const MicrophoneDropdown: React.FC = () => {
 
   return (
     <Dropdown
+      label={t("app.microphone")}
       options={audioDevices.map(({ name }) => ({
         value: name,
         label: name === "Default" ? t("app.microphoneDefault") : name,

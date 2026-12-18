@@ -24,7 +24,7 @@ use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
     self, get_settings, AutoSubmitKey, ChineseScript, ClipboardHandling, KeyboardImplementation,
     LLMPrompt, LanguageDetectionMode, OverlayPosition, OverlayStyle, PasteMethod,
-    ShortcutActivation, ShortcutBinding, SoundTheme, Theme, TypingTool, VadBackend,
+    ShortcutActivation, ShortcutBinding, SoundTheme, TypingTool, VadBackend,
     APPLE_INTELLIGENCE_PROVIDER_ID,
 };
 use crate::tray;
@@ -650,52 +650,6 @@ pub fn change_sound_theme_setting(app: AppHandle, theme: String) -> Result<(), S
 
 #[tauri::command]
 #[specta::specta]
-pub fn change_theme_setting(app: AppHandle, theme: String) -> Result<(), String> {
-    let mut settings = settings::get_settings(&app);
-    let parsed = match theme.as_str() {
-        "system" => Theme::System,
-        "light" => Theme::Light,
-        "dark" => Theme::Dark,
-        other => {
-            warn!("Invalid theme '{}', defaulting to system", other);
-            Theme::System
-        }
-    };
-    settings.theme = parsed;
-    settings::write_settings(&app, settings);
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    apply_window_theme(&app, parsed);
-    // Notify other webviews (the recording overlay) so they re-apply the palette
-    // live — they set `data-theme` on their own document and can't see this one.
-    let _ = app.emit("theme-changed", parsed);
-    Ok(())
-}
-
-/// Applies the appearance setting to the native window chrome (title bar), which
-/// CSS `data-theme` cannot reach. `System` clears the override so the window
-/// follows the OS. Call this on startup and whenever the setting changes to keep
-/// the title bar in sync with the in-app palette.
-///
-/// On Windows this themes the title bar only. On macOS `set_theme` sets
-/// `NSApp.appearance` app-wide, which is what we want here: it darkens the title
-/// bar and keeps the overlay in step. Linux is left to `data-theme` alone, since
-/// its window theming is backend-dependent and unreliable.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn apply_window_theme(app: &AppHandle, theme: Theme) {
-    let window_theme = match theme {
-        Theme::System => None,
-        Theme::Light => Some(tauri::Theme::Light),
-        Theme::Dark => Some(tauri::Theme::Dark),
-    };
-    if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.set_theme(window_theme) {
-            warn!("Failed to apply window theme: {}", e);
-        }
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
 pub fn change_translate_to_english_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     let mut settings = settings::get_settings(&app);
     settings.translate_to_english = enabled;
@@ -880,6 +834,9 @@ pub fn change_auto_update_setting(app: AppHandle, enabled: bool) -> Result<(), S
     let mut settings = settings::get_settings(&app);
     settings.auto_update = enabled;
     settings::write_settings(&app, settings);
+    if enabled {
+        crate::updates::check_now(&app);
+    }
 
     let _ = app.emit(
         "settings-changed",

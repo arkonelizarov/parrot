@@ -14,6 +14,7 @@ use specta::Type;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_specta::Event;
+use tokio::sync::Notify;
 
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::{cli::CliArgs, settings, tray};
@@ -40,11 +41,15 @@ pub struct UpdateStatus {
 }
 
 #[derive(Default)]
-pub struct UpdateState(Mutex<UpdateStatus>);
+pub struct UpdateState {
+    status: Mutex<UpdateStatus>,
+    /// Wakes `watch` for a check that shouldn't wait its turn.
+    check_now: Notify,
+}
 
 impl UpdateState {
     fn lock(&self) -> MutexGuard<'_, UpdateStatus> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.status.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -84,6 +89,13 @@ pub fn adjust_args_after_update(args: &mut CliArgs) {
     args.toggle_post_process = false;
 }
 
+/// Looks for an update right away, for when Auto-update is turned on.
+pub fn check_now(app: &AppHandle) {
+    if let Some(state) = app.try_state::<UpdateState>() {
+        state.check_now.notify_one();
+    }
+}
+
 /// Looks for updates for as long as Parrot runs. Never in a debug build, which an
 /// update would replace.
 pub fn watch(app: &AppHandle) {
@@ -115,7 +127,10 @@ pub fn watch(app: &AppHandle) {
                     }
                 }
             }
-            tokio::time::sleep(LOOK_EVERY).await;
+            tokio::select! {
+                () = tokio::time::sleep(LOOK_EVERY) => {}
+                () = app.state::<UpdateState>().inner().check_now.notified() => checked = None,
+            }
         }
     });
 }
@@ -223,8 +238,42 @@ async fn install_by_itself(app: &AppHandle, tries: &mut Tries) {
     }
 }
 
+/// The newer release, if there is one this system can run.
+async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
+    let found = app.updater()?.check().await?;
+    Ok(found.filter(|update| {
+        let system = tauri_plugin_os::version().to_string();
+        let fits = fits_this_system(&update.raw_json, &system);
+        if !fits {
+            info!(
+                "Parrot {} needs a newer system than {system}",
+                update.version
+            );
+        }
+        fits
+    }))
+}
+
+/// An app that needs a newer macOS would replace this one and then not open.
+/// Releases that don't say what they need are taken as before.
+fn fits_this_system(release: &serde_json::Value, system: &str) -> bool {
+    let parts = |version: &str| -> Option<Vec<u32>> {
+        let mut parts = version
+            .split('.')
+            .map(|part| part.trim().parse().ok())
+            .collect::<Option<Vec<u32>>>()?;
+        parts.resize(3, 0);
+        Some(parts)
+    };
+    let needed = release["minimum_system_version"].as_str().and_then(parts);
+    match (needed, parts(system)) {
+        (Some(needed), Some(system)) => system >= needed,
+        _ => true,
+    }
+}
+
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
-    let found = app.updater()?.check().await?.map(|update| update.version);
+    let found = find(app).await?.map(|update| update.version);
     if let Some(version) = &found {
         info!("Parrot {version} is out");
     }
@@ -271,7 +320,7 @@ pub fn install(app: &AppHandle) {
 
 /// `None` if there turned out to be nothing newer.
 async fn download(app: &AppHandle) -> tauri_plugin_updater::Result<Option<(Update, Vec<u8>)>> {
-    let Some(update) = app.updater()?.check().await? else {
+    let Some(update) = find(app).await? else {
         return Ok(None);
     };
     let bytes = update.download(|_, _| {}, || {}).await?;
@@ -317,6 +366,17 @@ pub fn install_update(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaves_out_a_release_this_system_cannot_run() {
+        let release = serde_json::json!({ "minimum_system_version": "14.0" });
+        assert!(!fits_this_system(&release, "13.7.1"));
+        assert!(fits_this_system(&release, "14.0.0"));
+        assert!(fits_this_system(&release, "14"));
+        assert!(fits_this_system(&release, "26.1"));
+        // Older feeds don't say.
+        assert!(fits_this_system(&serde_json::json!({}), "13.7.1"));
+    }
 
     #[test]
     fn checks_by_the_clock() {

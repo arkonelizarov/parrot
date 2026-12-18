@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import "./App.css";
 import { commands } from "@/bindings";
 import { DictationView } from "@/components/dictation/DictationView";
+import { AppIcons } from "@/components/footer/AppIcons";
 import { HistoryStats } from "@/components/footer/HistoryStats";
 import NoticeChip from "@/components/footer/NoticeChip";
 import { UpdateButton } from "@/components/footer/UpdateButton";
@@ -60,11 +61,12 @@ const MainWindow: React.FC = () => {
         <SecureInputWarning />
         {view === "dictation" ? <DictationView /> : <HistoryView />}
       </main>
-      <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-3">
+      <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-2">
         <HistoryStats />
         <div className="flex items-center gap-3">
           <NoticeChip />
           <UpdateButton />
+          <AppIcons />
         </div>
       </footer>
     </div>

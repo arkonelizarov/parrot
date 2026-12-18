@@ -611,15 +611,12 @@ fn load_tray_icon(resolved_icon_path: tauri::Result<PathBuf>) -> tauri::Result<I
 }
 
 pub fn tray_tooltip() -> String {
-    version_label()
-}
-
-fn version_label() -> String {
-    if cfg!(debug_assertions) {
-        format!("Parrot v{} (Dev)", env!("CARGO_PKG_VERSION"))
+    let name = if cfg!(debug_assertions) {
+        "Parrot (Dev)"
     } else {
-        format!("Parrot v{}", env!("CARGO_PKG_VERSION"))
-    }
+        "Parrot"
+    };
+    name.to_string()
 }
 
 /// Builds the tray menu and tooltip for the given inputs. Pure with respect
@@ -662,10 +659,7 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     let update_line = inputs
         .update
         .as_ref()
-        .map(|version| {
-            let label = strings.update.replace("{{version}}", version);
-            MenuItem::with_id(app, "update", label, true, None::<&str>)
-        })
+        .map(|_| MenuItem::with_id(app, "update", &strings.update, true, None::<&str>))
         .transpose()?;
 
     // Platform-specific accelerators
@@ -675,8 +669,6 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     let (settings_accelerator, quit_accelerator) = (Some("Ctrl+,"), Some("Ctrl+Q"));
 
     // Create common menu items
-    let version_label = version_label();
-    let version_i = MenuItem::with_id(app, "version", &version_label, false, None::<&str>)?;
     let settings_i = MenuItem::with_id(
         app,
         "settings",
@@ -709,30 +701,29 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
         .busy
         .then(|| MenuItem::with_id(app, "cancel", &strings.cancel, true, None::<&str>))
         .transpose()?;
-    let separators = (0..4)
+    let separators = (0..3)
         .map(|_| separator())
         .collect::<tauri::Result<Vec<_>>>()?;
-    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&version_i, &separators[0]];
+    let mut items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::new();
     if let Some(cancel_i) = &cancel_i {
         items.push(cancel_i);
-        items.push(&separators[1]);
+        items.push(&separators[0]);
     }
     items.push(&settings_i);
     if let Some(heading) = &recent_heading {
-        items.push(&separators[2]);
+        items.push(&separators[1]);
         items.push(heading);
         for item in &recent_items {
             items.push(item);
         }
     }
-    items.push(&separators[3]);
+    items.push(&separators[2]);
     items.push(&quit_i);
     let menu = Menu::with_items(app, &items)?;
 
-    // Both layouts start with [version, separator, ...]; slot the warnings in
-    // right below the version line so they're the first actionable thing seen.
-    let mut tooltip = version_label;
-    let mut position = 2;
+    // Warnings and the update go on top, so they're seen first.
+    let mut tooltip = tray_tooltip();
+    let mut position = 0;
     if let Some(warning_item) = secure_input_warning {
         menu.insert(&warning_item, position)?;
         position += 1;
@@ -746,7 +737,7 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
         menu.insert(&update_item, position)?;
         position += 1;
     }
-    if position > 2 {
+    if position > 0 {
         menu.insert(&separator()?, position)?;
     }
 

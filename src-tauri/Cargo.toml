@@ -1,6 +1,6 @@
 [package]
 name = "handy"
-version = "0.1.10"
+version = "0.2.0"
 description = "Parrot"
 authors = ["cjpais"]
 edition = "2021"
@@ -51,7 +51,7 @@ anyhow = "1.0.95"
 hound = "3.5.1"
 log = "0.4.25"
 env_filter = "0.1.0"
-tokio = { version = "1.43.0", features = ["process"] }
+tokio = { version = "1.43.0", features = ["macros", "process", "sync", "time"] }
 earshot = "1.2.2"
 enigo = "0.6.1"
 # Feedback sounds. No `recording`: microphone capture is handy-recorder's.

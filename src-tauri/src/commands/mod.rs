@@ -200,12 +200,16 @@ pub fn shortcuts_initialized(app: &AppHandle) -> bool {
 }
 
 /// Mark onboarding as finished; called when its last screen closes, so quitting
-/// midway resumes the flow.
+/// midway resumes the flow. Turns on Auto-launch, which waits until here so that
+/// a login never opens an unfinished setup.
 #[specta::specta]
 #[tauri::command]
 pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     let mut settings = crate::settings::get_settings(&app);
+    if settings.onboarding_completed {
+        return Ok(());
+    }
     settings.onboarding_completed = true;
     crate::settings::write_settings(&app, settings);
-    Ok(())
+    crate::shortcut::change_autostart_setting(app, true)
 }

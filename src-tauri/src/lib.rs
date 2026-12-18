@@ -248,11 +248,6 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         });
     }
 
-    // Before the window is shown, so it never flashes in the wrong theme. See
-    // `apply_window_theme` for what this does per platform.
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    shortcut::apply_window_theme(app, get_settings(app).theme);
-
     Ok(())
 }
 
@@ -473,6 +468,12 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 #[specta::specta]
 fn is_no_tray_flag_set(app: AppHandle) -> bool {
     app.state::<CliArgs>().no_tray
+}
+
+#[tauri::command]
+#[specta::specta]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -756,7 +757,6 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_audio_feedback_setting,
             shortcut::change_audio_feedback_volume_setting,
             shortcut::change_sound_theme_setting,
-            shortcut::change_theme_setting,
             shortcut::change_start_hidden_setting,
             shortcut::change_autostart_setting,
             shortcut::change_translate_to_english_setting,
@@ -807,6 +807,7 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_chinese_script_setting,
             shortcut::change_app_language_setting,
             shortcut::change_update_checks_setting,
+            quit_app,
             shortcut::change_auto_update_setting,
             shortcut::change_show_whats_new_on_update_setting,
             shortcut::change_whats_new_last_seen_version_setting,
@@ -1082,6 +1083,16 @@ pub fn run(mut cli_args: CliArgs) {
                     std::process::exit(code);
                 });
                 return Ok(());
+            }
+
+            // Start quietly at login: nobody asked for the window.
+            #[cfg(target_os = "macos")]
+            if autostart::launched_at_login() {
+                log::info!("Opened at login: starting without the window");
+                cli_args.start_hidden = true;
+                if tray::tray_enabled(&get_settings(app.handle()), &cli_args) {
+                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
             }
 
             create_main_window(app.handle())?;

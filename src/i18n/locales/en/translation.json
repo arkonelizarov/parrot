@@ -4,15 +4,20 @@
     "dictation": "Dictation",
     "stats": "{{count}} recs, {{size}}",
     "update": {
-      "install": "Update to {{version}}",
+      "install": "Update",
       "installing": "Updating…"
     },
     "microphone": "Microphone",
     "microphoneDefault": "System default",
     "copy": "Copy last text",
     "sound": "Sounds",
-    "autostart": "Open at login",
+    "autoLaunch": "Auto-launch",
+    "autoLaunchOn": "Auto-launch on",
+    "autoLaunchOff": "Auto-launch off",
     "autoUpdate": "Auto-update",
+    "autoUpdateOn": "Auto-update on, {{version}}",
+    "autoUpdateOff": "Auto-update off, {{version}}",
+    "quit": "Quit",
     "shortcut": {
       "how": "Hold to talk, or press to start and stop.",
       "plain": "Dictate",
@@ -47,6 +52,8 @@
     "history": {
       "title": "History",
       "empty": "What you dictate will appear here",
+      "loadError": "Couldn't load History",
+      "retry": "Try again",
       "copy": "Copy",
       "copied": "Copied",
       "delete": "Delete",
@@ -95,6 +102,7 @@
       "checking": "Checking…",
       "note": "Works with Anthropic, OpenAI, OpenRouter, Groq or Cerebras. Kept in your Keychain.",
       "sentTo": "Text goes to {{name}}",
+      "model": "AI model",
       "remove": "Remove key",
       "unknownKey": "This doesn't look like a key from a service Parrot knows.",
       "rejected": "The service didn't accept this key.",
@@ -109,7 +117,8 @@
       "standard": "Use standard",
       "cancel": "Cancel",
       "save": "Save",
-      "failed": "The prompt couldn't be saved."
+      "failed": "The prompt couldn't be saved.",
+      "loadFailed": "The prompt couldn't be loaded."
     }
   },
   "tray": {
@@ -117,7 +126,7 @@
     "quit": "Quit",
     "cancel": "Cancel",
     "recent": "Click to copy",
-    "update": "Update to {{version}}",
+    "update": "Update",
     "secureInputWarning": "⚠ Shortcuts blocked by Secure Input"
   },
   "onboarding": {

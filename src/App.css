@@ -155,11 +155,11 @@
   }
 }
 
-/* Onboarding honours reduced motion everywhere inside it. */
+/* Reduced motion holds for the whole window. */
 @media (prefers-reduced-motion: reduce) {
-  [data-onboarding] *,
-  [data-onboarding] *::before,
-  [data-onboarding] *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
   }
@@ -196,14 +196,6 @@
 
   /* Without this, Windows draws a <select> popup white under light text. */
   color-scheme: light dark;
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 .container {

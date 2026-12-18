@@ -1,0 +1,87 @@
+import React, { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import {
+  CircleOff,
+  CirclePlay,
+  CloudCheck,
+  CloudOff,
+  Power,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { commands } from "@/bindings";
+import { useSettings } from "@/hooks/useSettings";
+
+const IconButton: React.FC<{
+  name: string;
+  /** Shown at once, unlike the system's own tooltips. */
+  tip: string;
+  onClick: () => void;
+  /** Leave out for a button that isn't a switch. */
+  on?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}> = ({ name, tip, onClick, on, disabled, children }) => (
+  <button
+    type="button"
+    aria-label={name}
+    aria-pressed={on}
+    onClick={onClick}
+    disabled={disabled}
+    className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+      on ? "text-logo-primary" : "text-ink-2 hover:text-text"
+    }`}
+  >
+    {children}
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden whitespace-nowrap rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md group-hover:block group-focus-visible:block"
+    >
+      {tip}
+    </span>
+  </button>
+);
+
+/** Auto-launch, Auto-update and Quit, the same in every Superdone app. */
+export const AppIcons: React.FC = () => {
+  const { t } = useTranslation();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const [version, setVersion] = useState("");
+  const launch = getSetting("autostart_enabled") ?? false;
+  const update = getSetting("auto_update") ?? false;
+
+  useEffect(() => {
+    getVersion()
+      .then(setVersion)
+      .catch((e) => console.warn("Failed to read the version:", e));
+  }, []);
+
+  return (
+    <div className="-me-[5px] flex items-center gap-[6px]">
+      <IconButton
+        name={t("app.autoLaunch")}
+        tip={t(launch ? "app.autoLaunchOn" : "app.autoLaunchOff")}
+        on={launch}
+        disabled={isUpdating("autostart_enabled")}
+        onClick={() => void updateSetting("autostart_enabled", !launch)}
+      >
+        {launch ? <CirclePlay size={18} /> : <CircleOff size={18} />}
+      </IconButton>
+      <IconButton
+        name={t("app.autoUpdate")}
+        tip={t(update ? "app.autoUpdateOn" : "app.autoUpdateOff", { version })}
+        on={update}
+        disabled={isUpdating("auto_update")}
+        onClick={() => void updateSetting("auto_update", !update)}
+      >
+        {update ? <CloudCheck size={18} /> : <CloudOff size={18} />}
+      </IconButton>
+      <IconButton
+        name={t("app.quit")}
+        tip={t("app.quit")}
+        onClick={() => void commands.quitApp()}
+      >
+        <Power size={18} />
+      </IconButton>
+    </div>
+  );
+};

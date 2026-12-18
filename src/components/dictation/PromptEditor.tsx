@@ -21,11 +21,14 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   const refreshSettings = useSettingsStore((s) => s.refreshSettings);
   const [prompt, setPrompt] = useState<AiPrompt | null>(null);
   const [text, setText] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"load" | "save" | null>(null);
 
   useEffect(() => {
     void commands.getAiPrompt(id).then((result) => {
-      if (result.status !== "ok") return;
+      if (result.status !== "ok") {
+        setFailed("load");
+        return;
+      }
       setPrompt(result.data);
       setText(result.data.text);
     });
@@ -34,7 +37,7 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   const save = async () => {
     const result = await commands.setAiPrompt(id, text);
     if (result.status !== "ok") {
-      setFailed(true);
+      setFailed("save");
       return;
     }
     await refreshSettings();
@@ -56,7 +59,13 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
         role="status"
         className={`mt-[2px] text-xs leading-[1.4] ${failed ? "text-error" : "text-ink-2"}`}
       >
-        {t(failed ? "app.prompt.failed" : "app.prompt.note")}
+        {t(
+          failed === "load"
+            ? "app.prompt.loadFailed"
+            : failed
+              ? "app.prompt.failed"
+              : "app.prompt.note",
+        )}
       </p>
       <textarea
         autoFocus

@@ -20,7 +20,6 @@ interface Decl {
   value: string;
   fallback: boolean; // inside @supports not (... color-mix ...)
   osDark: boolean; // inside @media (prefers-color-scheme: dark)
-  attr: Theme | null; // :root[data-theme="..."]
 }
 
 // --- Parse :root custom properties, with the conditions they sit under.
@@ -40,13 +39,6 @@ function parse(css: string, decls: Decl[]) {
         else if (/^@media.*prefers-color-scheme:\s*dark/.test(prelude))
           next.osDark = true;
         else if (prelude === ":root") nextSel = ":root";
-        else {
-          const m = prelude.match(/^:root\[data-theme="(light|dark)"\]$/);
-          if (m) {
-            next.attr = m[1] as Theme;
-            nextSel = ":root";
-          }
-        }
         walk(next, prelude.startsWith("@") ? sel : nextSel);
       } else if (ch === "}") {
         flush(buf, ctx, sel);
@@ -66,19 +58,15 @@ function parse(css: string, decls: Decl[]) {
     if (sel === ":root" && m)
       decls.push({ name: m[1], value: m[2].trim(), ...ctx });
   };
-  walk({ fallback: false, osDark: false, attr: null }, null);
+  walk({ fallback: false, osDark: false }, null);
 }
 
-// --- Cascade: specificity, then source order.
-function cascade(decls: Decl[], os: Theme, attr: Theme | null, fb: boolean) {
+// --- Cascade: source order.
+function cascade(decls: Decl[], os: Theme, fb: boolean) {
   const map = new Map<string, string>();
   const applies = (d: Decl) =>
-    (fb || !d.fallback) &&
-    (!d.osDark || os === "dark") &&
-    (d.attr === null || d.attr === attr);
-  for (const spec of [false, true])
-    for (const d of decls)
-      if (applies(d) && (d.attr !== null) === spec) map.set(d.name, d.value);
+    (fb || !d.fallback) && (!d.osDark || os === "dark");
+  for (const d of decls) if (applies(d)) map.set(d.name, d.value);
   return map;
 }
 
@@ -201,25 +189,24 @@ for (const f of FILES)
   parse(fs.readFileSync(path.join(root, f), "utf8"), decls);
 
 const failures = new Map<string, string>(); // one per token
-for (const os of ["light", "dark"] as Theme[])
-  for (const attr of [null, "light", "dark"] as (Theme | null)[]) {
-    const normal = cascade(decls, os, attr, false);
-    const old = cascade(decls, os, attr, true);
-    const where = `OS ${os}, data-theme ${attr ?? "unset"}`;
-    for (const name of normal.keys()) {
-      const before = resolve(normal.get(name)!, normal);
-      if (!before.includes("color-mix(")) continue;
-      const after = resolve(old.get(name)!, old);
-      if (failures.has(name)) continue;
-      if (after.includes("color-mix("))
-        failures.set(name, `${name}: uses color-mix() but has no fallback`);
-      else if (!same(evalMixes(before), after, ALPHA_SLACK[name] ?? 0))
-        failures.set(
-          name,
-          `${name} (${where}): fallback is ${after}, color-mix() gives ${evalMixes(before)}`,
-        );
-    }
+for (const os of ["light", "dark"] as Theme[]) {
+  const normal = cascade(decls, os, false);
+  const old = cascade(decls, os, true);
+  const where = `OS ${os}`;
+  for (const name of normal.keys()) {
+    const before = resolve(normal.get(name)!, normal);
+    if (!before.includes("color-mix(")) continue;
+    const after = resolve(old.get(name)!, old);
+    if (failures.has(name)) continue;
+    if (after.includes("color-mix("))
+      failures.set(name, `${name}: uses color-mix() but has no fallback`);
+    else if (!same(evalMixes(before), after, ALPHA_SLACK[name] ?? 0))
+      failures.set(
+        name,
+        `${name} (${where}): fallback is ${after}, color-mix() gives ${evalMixes(before)}`,
+      );
   }
+}
 
 if (failures.size) {
   console.error("color-mix() fallbacks out of sync:\n");

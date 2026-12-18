@@ -31,20 +31,6 @@ export const DictationView: React.FC = () => {
   // The AI shortcut whose prompt is open.
   const [editing, setEditing] = useState<string | null>(null);
 
-  const toggle = (
-    key: "audio_feedback" | "autostart_enabled" | "auto_update",
-    label: string,
-  ) => (
-    <Row label={label}>
-      <Switch
-        checked={getSetting(key) ?? false}
-        onChange={(on) => void updateSetting(key, on)}
-        disabled={isUpdating(key)}
-        ariaLabel={label}
-      />
-    </Row>
-  );
-
   const edited = AI_SHORTCUTS.find(({ id }) => id === editing);
   if (edited) {
     return (
@@ -95,6 +81,7 @@ export const DictationView: React.FC = () => {
         </Row>
         <Row label={t("app.model.title")} below={<ModelProgress canCancel />}>
           <Dropdown
+            label={t("app.model.title")}
             selectedValue={model.id}
             onSelect={(id) => void pickModel(id)}
             options={[
@@ -128,9 +115,14 @@ export const DictationView: React.FC = () => {
             ariaLabel={t("app.copy")}
           />
         </Row>
-        {toggle("audio_feedback", t("app.sound"))}
-        {toggle("autostart_enabled", t("app.autostart"))}
-        {toggle("auto_update", t("app.autoUpdate"))}
+        <Row label={t("app.sound")}>
+          <Switch
+            checked={getSetting("audio_feedback") ?? false}
+            onChange={(on) => void updateSetting("audio_feedback", on)}
+            disabled={isUpdating("audio_feedback")}
+            ariaLabel={t("app.sound")}
+          />
+        </Row>
       </div>
     </>
   );

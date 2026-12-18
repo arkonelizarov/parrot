@@ -8,7 +8,7 @@
   --s-surface: color-mix(in srgb, var(--color-card) 98%, transparent);
   /* Accent: the bars, caret and spinner. The dot is --color-rec. */
   --s-accent: var(--color-text);
-  /* The rest come from theme.css, which already follows the theme setting. */
+  /* The rest come from theme.css, which already follows the system. */
   --s-muted: var(--color-ink-2);
   --s-faint: var(--color-ink-3);
   --s-border: var(--color-line);
@@ -34,16 +34,11 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root {
     --s-live-1: #5ea9ff;
     --s-live-2: #b78cff;
     --s-live-3: #ff86b8;
   }
-}
-:root[data-theme="dark"] {
-  --s-live-1: #5ea9ff;
-  --s-live-2: #b78cff;
-  --s-live-3: #ff86b8;
 }
 
 /* No color-mix() in old WebKit; see the fallback in theme.css. */

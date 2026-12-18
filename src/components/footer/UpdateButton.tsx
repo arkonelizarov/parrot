@@ -28,7 +28,7 @@ export const UpdateButton: React.FC = () => {
       onClick={() => void commands.installUpdate()}
       className="cursor-pointer whitespace-nowrap rounded-sm font-medium text-logo-primary hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
     >
-      {t("app.update.install", { version: status.version })}
+      {t("app.update.install")}
     </button>
   );
 };

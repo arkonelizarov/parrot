@@ -41,11 +41,21 @@ pub fn apply_autostart(app: &AppHandle, enabled: bool) {
     }
 }
 
+/// Whether macOS started Parrot as a login item, so nobody asked for its window.
+/// Only answers while the app is launching: call it from `setup`.
+#[cfg(target_os = "macos")]
+pub fn launched_at_login() -> bool {
+    macos::launched_as_login_item()
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::path::{Path, PathBuf};
 
+    use objc2::msg_send;
+    use objc2::rc::Retained;
     use objc2::runtime::AnyClass;
+    use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager};
     use objc2_service_management::{SMAppService, SMAppServiceStatus};
     use tauri::{AppHandle, Manager};
 
@@ -55,6 +65,31 @@ mod macos {
     /// usable.
     pub fn login_item_api_available() -> bool {
         AnyClass::get(c"SMAppService").is_some()
+    }
+
+    /// `keyAEPropData` and `keyAELaunchedAsLogInItem`, from AERegistry.h.
+    const PROP_DATA: u32 = u32::from_be_bytes(*b"prdt");
+    const LAUNCHED_AS_LOGIN_ITEM: u32 = u32::from_be_bytes(*b"lgit");
+
+    /// The event that opens an app says when it's opened as a login item.
+    pub fn launched_as_login_item() -> bool {
+        let Some(event) = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent() else {
+            return false;
+        };
+        is_login_launch(&event)
+    }
+
+    fn is_login_launch(event: &NSAppleEventDescriptor) -> bool {
+        // SAFETY: the selectors take and return what NSAppleEventDescriptor.h
+        // declares; objc2-foundation has them only with another crate.
+        unsafe {
+            let data: Option<Retained<NSAppleEventDescriptor>> =
+                msg_send![event, paramDescriptorForKeyword: PROP_DATA];
+            data.is_some_and(|data| {
+                let code: u32 = msg_send![&*data, enumCodeValue];
+                code == LAUNCHED_AS_LOGIN_ITEM
+            })
+        }
     }
 
     /// Register or unregister the app as a login item, skipping the call when
@@ -125,6 +160,33 @@ mod macos {
         #[test]
         fn sm_app_service_class_resolves() {
             assert!(login_item_api_available());
+        }
+
+        #[test]
+        fn tells_a_login_launch_from_any_other() {
+            // An "open application" event, with the reason macOS gives, if any.
+            let event = |reason: Option<u32>| unsafe {
+                let oapp: Retained<NSAppleEventDescriptor> = msg_send![
+                    AnyClass::get(c"NSAppleEventDescriptor").unwrap(),
+                    appleEventWithEventClass: u32::from_be_bytes(*b"aevt"),
+                    eventID: u32::from_be_bytes(*b"oapp"),
+                    targetDescriptor: None::<&NSAppleEventDescriptor>,
+                    returnID: -1i16,
+                    transactionID: 0i32,
+                ];
+                if let Some(reason) = reason {
+                    let value: Retained<NSAppleEventDescriptor> = msg_send![
+                        AnyClass::get(c"NSAppleEventDescriptor").unwrap(),
+                        descriptorWithEnumCode: reason,
+                    ];
+                    let _: () =
+                        msg_send![&*oapp, setParamDescriptor: &*value, forKeyword: PROP_DATA];
+                }
+                oapp
+            };
+            assert!(is_login_launch(&event(Some(LAUNCHED_AS_LOGIN_ITEM))));
+            assert!(!is_login_launch(&event(Some(u32::from_be_bytes(*b"svit")))));
+            assert!(!is_login_launch(&event(None)));
         }
 
         #[test]

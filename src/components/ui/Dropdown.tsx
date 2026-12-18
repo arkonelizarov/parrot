@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export interface DropdownOption {
@@ -10,6 +10,8 @@ export interface DropdownOption {
 
 interface DropdownProps {
   options: DropdownOption[];
+  /** What is being chosen, for VoiceOver. */
+  label: string;
   className?: string;
   menuClassName?: string;
   selectedValue: string | null;
@@ -25,6 +27,7 @@ interface DropdownProps {
 
 export const Dropdown: React.FC<DropdownProps> = ({
   options,
+  label,
   selectedValue,
   onSelect,
   className = "",
@@ -36,9 +39,11 @@ export const Dropdown: React.FC<DropdownProps> = ({
   look = "row",
 }) => {
   const { t } = useTranslation();
+  const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -60,15 +65,37 @@ export const Dropdown: React.FC<DropdownProps> = ({
   const handleSelect = (value: string) => {
     onSelect(value);
     setIsOpen(false);
+    triggerRef.current?.focus();
   };
 
   const handleToggle = () => {
     if (disabled) return;
     if (!isOpen) onOpen?.();
+    // WebKit doesn't focus a clicked button, and the arrow keys need it.
+    triggerRef.current?.focus();
     setIsOpen(!isOpen);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (disabled) return;
+      event.preventDefault();
+      if (!isOpen) {
+        handleToggle();
+        return;
+      }
+      const items = [
+        ...(menuRef.current?.querySelectorAll<HTMLButtonElement>(
+          "button:not(:disabled)",
+        ) ?? []),
+      ];
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const next = at < 0 ? (step > 0 ? 0 : items.length - 1) : at + step;
+      items[(next + items.length) % items.length].focus();
+      return;
+    }
     if (event.key !== "Escape" || !isOpen || disabled) return;
     event.preventDefault();
     event.stopPropagation();
@@ -99,8 +126,14 @@ export const Dropdown: React.FC<DropdownProps> = ({
         onClick={handleToggle}
         disabled={disabled}
         aria-expanded={isOpen}
+        aria-labelledby={`${id}-label ${id}-value`}
       >
-        <span className="truncate">{selectedOption?.label || placeholder}</span>
+        <span id={`${id}-label`} className="sr-only">
+          {label}
+        </span>
+        <span id={`${id}-value`} className="truncate">
+          {selectedOption?.label || placeholder}
+        </span>
         <svg
           className="h-[14px] w-[14px] text-ink-3"
           aria-hidden="true"
@@ -118,6 +151,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
       </button>
       {isOpen && !disabled && (
         <div
+          ref={menuRef}
           className={`absolute ${placement === "above" ? "bottom-full mb-1" : "top-full mt-1"} bg-card border border-line rounded-[10px] shadow-lg z-50 max-h-60 overflow-y-auto p-1 ${
             menuClassName ??
             (look === "field"
@@ -126,7 +160,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
           }`}
         >
           {options.length === 0 ? (
-            <div className="px-2 py-1.5 text-sm text-ink-3">
+            <div className="px-2 py-1.5 text-sm text-ink-2">
               {t("common.noOptionsFound")}
             </div>
           ) : (
@@ -138,9 +172,10 @@ export const Dropdown: React.FC<DropdownProps> = ({
                   type="button"
                   className={`flex w-full items-center gap-2 rounded-md px-2 text-sm text-start transition-colors duration-150 ${
                     option.description ? "py-2" : "py-1.5"
-                  } ${isChosen ? "bg-wash" : "hover:bg-wash"} ${
+                  } ${isChosen ? "bg-wash" : "hover:bg-wash"} focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-logo-primary ${
                     option.disabled ? "opacity-50 cursor-not-allowed" : ""
                   }`}
+                  aria-pressed={isChosen}
                   onClick={() => handleSelect(option.value)}
                   disabled={option.disabled}
                 >
@@ -153,7 +188,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
                       {option.label}
                     </span>
                     {option.description && (
-                      <span className="mt-0.5 block whitespace-normal text-xs font-normal leading-snug text-ink-3">
+                      <span className="mt-0.5 block whitespace-normal text-xs font-normal leading-snug text-ink-2">
                         {option.description}
                       </span>
                     )}

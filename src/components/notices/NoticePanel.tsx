@@ -35,7 +35,7 @@ const NoticeRow: React.FC<NoticeRowProps> = ({
       <div className="min-w-0 flex-1 select-text break-words">
         <p className="text-sm font-medium text-text">{title}</p>
         {explanation && <p className="mt-0.5">{explanation}</p>}
-        {detail && <p className="mt-0.5 text-ink-3">{detail}</p>}
+        {detail && <p className="mt-0.5 text-ink-2">{detail}</p>}
         {action && (
           <button
             type="button"

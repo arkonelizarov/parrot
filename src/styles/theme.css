@@ -12,8 +12,8 @@
 
 :root {
   /* Palette source of truth. Each themed color is defined once as a
-     light/dark pair; the active tokens below and the `data-theme` overrides
-     in App.css reference these, so a hex value lives in exactly one place. */
+     light/dark pair; the active tokens below,
+     and those in App.css, reference these, so a hex value lives in exactly one place. */
   --light-color-text: #1c1c1e;
   --light-color-background: #f6f6f7;
   --light-color-card: #ffffff;
@@ -113,7 +113,7 @@
   --color-mid-gray: #808080;
 
   /* Active palette — defaults to light, follows the OS via the media query
-     below, or is forced by `data-theme` (see the overrides below). */
+     below. */
   --color-text: var(--light-color-text);
   --color-background: var(--light-color-background);
   --color-card: var(--light-color-card);
@@ -135,7 +135,7 @@
   --color-error-wash: var(--light-color-error-wash);
 
   /* Grey steps: secondary text, hints/icons, control edges, dividers, hover fill. */
-  --color-ink-2: color-mix(in srgb, var(--color-text) 60%, transparent);
+  --color-ink-2: color-mix(in srgb, var(--color-text) 68%, transparent);
   --color-ink-3: var(--color-mid-gray);
   --color-line-strong: color-mix(
     in srgb,
@@ -174,60 +174,6 @@
   }
 }
 
-/*
- * Explicit theme override, driven by the `theme` setting via
- * `document.documentElement.dataset.theme`. When set, the higher-specificity
- * attribute selectors win over the `prefers-color-scheme` media query above,
- * so a user can keep Parrot light or dark regardless of the OS setting.
- * `system` (or no attribute) leaves the OS in charge.
- *
- * Lives here (not in App.css) so every window that imports the shared palette —
- * the settings window and the recording overlay alike — honours the override.
- */
-:root[data-theme="light"] {
-  --color-text: var(--light-color-text);
-  --color-background: var(--light-color-background);
-  --color-card: var(--light-color-card);
-  --color-sidebar: var(--light-color-sidebar);
-  --color-rec: var(--light-color-rec);
-  --color-logo-primary: var(--light-color-logo-primary);
-  --color-warning: var(--light-color-warning);
-  --color-error: var(--light-color-error);
-  --color-moss: var(--light-color-moss);
-  --color-plum: var(--light-color-plum);
-  --demo-pill-shadow: var(--light-demo-pill-shadow);
-  --color-demo-window: var(--light-color-demo-window);
-  --color-demo-lid: var(--light-color-demo-lid);
-  --color-demo-alu-hi: var(--light-color-demo-alu-hi);
-  --color-demo-alu-lo: var(--light-color-demo-alu-lo);
-  --demo-wallpaper: var(--light-demo-wallpaper);
-  --color-moss-wash: var(--light-color-moss-wash);
-  --color-warning-wash: var(--light-color-warning-wash);
-  --color-error-wash: var(--light-color-error-wash);
-}
-
-:root[data-theme="dark"] {
-  --color-text: var(--dark-color-text);
-  --color-background: var(--dark-color-background);
-  --color-card: var(--dark-color-card);
-  --color-sidebar: var(--dark-color-sidebar);
-  --color-rec: var(--dark-color-rec);
-  --color-logo-primary: var(--dark-color-logo-primary);
-  --color-warning: var(--dark-color-warning);
-  --color-error: var(--dark-color-error);
-  --color-moss: var(--dark-color-moss);
-  --color-plum: var(--dark-color-plum);
-  --demo-pill-shadow: var(--dark-demo-pill-shadow);
-  --color-demo-window: var(--dark-color-demo-window);
-  --color-demo-lid: var(--dark-color-demo-lid);
-  --color-demo-alu-hi: var(--dark-color-demo-alu-hi);
-  --color-demo-alu-lo: var(--dark-color-demo-alu-lo);
-  --demo-wallpaper: var(--dark-demo-wallpaper);
-  --color-moss-wash: var(--dark-color-moss-wash);
-  --color-warning-wash: var(--dark-color-warning-wash);
-  --color-error-wash: var(--dark-color-error-wash);
-}
-
 /* No color-mix() in old WebKit (macOS 10.15–12): these tokens resolve to
    transparent there, so they get precomputed values. Mixing with
    `transparent` is the color at that alpha. */
@@ -251,8 +197,8 @@
 
     /* These follow --color-text / --color-plum, so they need a light/dark
        pair and the same theme switching as the tokens above. */
-    --light-color-ink-2: rgba(28, 28, 30, 0.6);
-    --dark-color-ink-2: rgba(242, 242, 244, 0.6);
+    --light-color-ink-2: rgba(28, 28, 30, 0.68);
+    --dark-color-ink-2: rgba(242, 242, 244, 0.68);
     --light-color-plum-pick: rgba(28, 28, 30, 0.6);
     --dark-color-plum-pick: rgba(242, 242, 244, 0.6);
     --light-color-plum-faint: rgba(28, 28, 30, 0.22);
@@ -269,17 +215,5 @@
       --color-plum-pick: var(--dark-color-plum-pick);
       --color-plum-faint: var(--dark-color-plum-faint);
     }
-  }
-
-  :root[data-theme="light"] {
-    --color-ink-2: var(--light-color-ink-2);
-    --color-plum-pick: var(--light-color-plum-pick);
-    --color-plum-faint: var(--light-color-plum-faint);
-  }
-
-  :root[data-theme="dark"] {
-    --color-ink-2: var(--dark-color-ink-2);
-    --color-plum-pick: var(--dark-color-plum-pick);
-    --color-plum-faint: var(--dark-color-plum-faint);
   }
 }

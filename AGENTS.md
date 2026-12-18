@@ -216,7 +216,7 @@ Handy supports command-line parameters on all platforms for integration with scr
 
 ## Window and tray behavior
 
-Closing the main window never quits while Handy has somewhere to live; where that is depends only on whether the tray is on (`tray::tray_enabled`: the setting, and no `--no-tray`). Start Hidden means "launch as if the window had been closed" (`tray::starts_hidden`).
+Closing the main window never quits while Handy has somewhere to live; where that is depends only on whether the tray is on (`tray::tray_enabled`: the setting, and no `--no-tray`). Start Hidden means "launch as if the window had been closed" (`tray::starts_hidden`). On macOS a launch at login does the same, whatever the setting (`autostart::launched_at_login`); Auto-launch turns on when setup ends (`commands::complete_onboarding`).
 
 | Tray | macOS                                         | Windows / Linux                                                           |
 | ---- | --------------------------------------------- | ------------------------------------------------------------------------- |

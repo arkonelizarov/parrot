@@ -6,9 +6,11 @@ import React, {
   useState,
 } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Check, Copy, Folder, Pause, Play, Trash2 } from "lucide-react";
+import { Menu } from "@tauri-apps/api/menu";
+import { Check, Copy, Folder, Pause, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, events, type HistoryEntry } from "@/bindings";
+import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { useSettings } from "@/hooks/useSettings";
 import { notify } from "@/stores/noticeStore";
@@ -70,6 +72,7 @@ const Keep: React.FC = () => {
     <div className="flex min-h-[32px] items-center justify-between gap-4 px-[14px] py-[6px]">
       <span className="text-sm">{t("app.history.keep")}</span>
       <Dropdown
+        label={t("app.history.keep")}
         selectedValue={selected}
         onSelect={(value) => void pick(value)}
         options={[
@@ -125,7 +128,7 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
                   setAsking(false);
                   onDeleteAll();
                 }}
-                className={`${textButton} text-red-600 hover:underline`}
+                className={`${textButton} text-error hover:underline`}
               >
                 {t("app.history.deleteAllYes")}
               </button>
@@ -145,7 +148,7 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
               <button
                 type="button"
                 onClick={() => setAsking(true)}
-                className={`${textButton} text-red-600 hover:underline`}
+                className={`${textButton} text-error hover:underline`}
               >
                 {t("app.history.deleteAll")}
               </button>
@@ -156,6 +159,12 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
     </div>
   );
 };
+
+/** The last menu an entry showed. Freed when the next one opens: its click may
+    still be on the way when it closes. */
+let lastMenu: Menu | null = null;
+/** Tauri can deadlock if a second menu is made while one is opening. */
+let menuOpen = false;
 
 const Entry: React.FC<{
   entry: HistoryEntry;
@@ -188,9 +197,9 @@ const Entry: React.FC<{
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const copy = async () => {
+  const copy = async (what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(what);
       setCopied(true);
     } catch (error) {
       console.error("Failed to copy to clipboard:", error);
@@ -198,8 +207,62 @@ const Entry: React.FC<{
     }
   };
 
+  /** The phrase selected in this entry when the mouse went down: a right click
+      makes WebKit select the word under it, which nobody asked to copy. */
+  const selectedBefore = useRef("");
+  const rememberSelection = (event: React.MouseEvent<HTMLElement>) => {
+    const selection = window.getSelection();
+    selectedBefore.current =
+      selection?.anchorNode &&
+      selection.focusNode &&
+      event.currentTarget.contains(selection.anchorNode) &&
+      event.currentTarget.contains(selection.focusNode)
+        ? selection.toString().trim()
+        : "";
+  };
+
+  const openMenu = async (event: React.MouseEvent) => {
+    event.preventDefault();
+    if (menuOpen) return;
+    menuOpen = true;
+    const selected = selectedBefore.current;
+    if (!selected) window.getSelection()?.removeAllRanges();
+    try {
+      const old = lastMenu;
+      lastMenu = null;
+      await old?.close();
+      lastMenu = await Menu.new({
+        items: [
+          ...(text
+            ? [
+                {
+                  text: t("app.history.copy"),
+                  action: () => void copy(selected || text),
+                },
+              ]
+            : []),
+          { text: t("app.history.delete"), action: onDelete },
+        ],
+      });
+      await lastMenu.popup();
+    } catch (error) {
+      console.error("Failed to open the menu:", error);
+    } finally {
+      menuOpen = false;
+    }
+  };
+
   return (
-    <li className="px-[14px] py-[10px]">
+    <li
+      className="px-[14px] py-[10px]"
+      onMouseDownCapture={rememberSelection}
+      onContextMenu={(event) => void openMenu(event)}
+      onKeyDown={(event) => {
+        if (event.key !== "Backspace" && event.key !== "Delete") return;
+        event.preventDefault();
+        onDelete();
+      }}
+    >
       <div className="flex items-center justify-between">
         <span className="text-xs text-ink-2">
           {formatDateTime(String(entry.timestamp), i18n.language)}
@@ -214,14 +277,11 @@ const Entry: React.FC<{
           {text && (
             <IconButton
               label={t(copied ? "app.history.copied" : "app.history.copy")}
-              onClick={copy}
+              onClick={() => void copy(text)}
             >
               {copied ? <Check size={15} /> : <Copy size={15} />}
             </IconButton>
           )}
-          <IconButton label={t("app.history.delete")} onClick={onDelete}>
-            <Trash2 size={15} />
-          </IconButton>
         </span>
       </div>
       <p
@@ -229,7 +289,7 @@ const Entry: React.FC<{
         className={`text-sm leading-[1.5] ${expanded ? "" : "line-clamp-4"} ${
           text
             ? "cursor-text select-text whitespace-pre-wrap break-words"
-            : "text-ink-3"
+            : "text-ink-2"
         }`}
       >
         {text || t("app.history.noText")}
@@ -238,7 +298,7 @@ const Entry: React.FC<{
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
-          className="cursor-pointer text-xs font-medium text-ink-2 hover:text-text"
+          className="cursor-pointer rounded-sm text-xs font-medium text-ink-2 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
         >
           {t(expanded ? "app.history.less" : "app.history.more")}
         </button>
@@ -252,6 +312,7 @@ export const HistoryView: React.FC = () => {
   const { t } = useTranslation();
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [failed, setFailed] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const lastId = entries?.[entries.length - 1]?.id;
 
@@ -266,10 +327,12 @@ export const HistoryView: React.FC = () => {
         return [...prev, ...page.filter((e) => !known.has(e.id))];
       });
       setHasMore(has_more);
+      setFailed(false);
     } catch (error) {
       console.error("Failed to load history entries:", error);
       setEntries((prev) => prev ?? []);
       setHasMore(false);
+      setFailed(true);
     }
   }, []);
 
@@ -341,6 +404,7 @@ export const HistoryView: React.FC = () => {
     stop();
     setEntries([]);
     setHasMore(false);
+    setFailed(false);
     try {
       const result = await commands.deleteAllHistory();
       if (result.status !== "ok") throw new Error(String(result.error));
@@ -367,7 +431,7 @@ export const HistoryView: React.FC = () => {
   if (!entries) return null;
   const header = (
     <Header
-      count={hasMore ? null : entries.length}
+      count={hasMore || failed ? null : entries.length}
       onDeleteAll={() => void removeAll()}
     />
   );
@@ -375,9 +439,18 @@ export const HistoryView: React.FC = () => {
     return (
       <>
         {header}
-        <p className="py-[100px] text-center text-sm text-ink-2">
-          {t("app.history.empty")}
-        </p>
+        {failed ? (
+          <div className="flex flex-col items-center gap-3 py-[100px] text-sm text-ink-2">
+            <p role="alert">{t("app.history.loadError")}</p>
+            <Button variant="secondary" onClick={() => void load(null)}>
+              {t("app.history.retry")}
+            </Button>
+          </div>
+        ) : (
+          <p className="py-[100px] text-center text-sm text-ink-2">
+            {t("app.history.empty")}
+          </p>
+        )}
       </>
     );
 
@@ -395,6 +468,18 @@ export const HistoryView: React.FC = () => {
           />
         ))}
       </ul>
+      {failed && (
+        <div className="flex items-center justify-center gap-3 py-[14px] text-xs text-ink-2">
+          <span role="alert">{t("app.history.loadError")}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void load(lastId ?? null)}
+          >
+            {t("app.history.retry")}
+          </Button>
+        </div>
+      )}
       <div ref={sentinelRef} className="h-px" />
     </>
   );

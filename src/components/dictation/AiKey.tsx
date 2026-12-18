@@ -49,6 +49,7 @@ export const AiKey: React.FC = () => {
         <div className="flex shrink-0 items-center gap-[10px]">
           <Dropdown
             className="max-w-[170px]"
+            label={t("app.ai.model")}
             selectedValue={model}
             placeholder={model}
             onOpen={() => void fetchModels(providerId)}
@@ -89,7 +90,7 @@ export const AiKey: React.FC = () => {
           aria-describedby="ai-key-note"
           autoComplete="off"
           spellCheck={false}
-          className="h-[28px] min-w-0 flex-1 select-text rounded-[7px] border border-line bg-background px-[9px] text-sm placeholder:text-ink-3 focus:border-logo-primary focus:outline-none focus:ring-1 focus:ring-logo-primary"
+          className="h-[28px] min-w-0 flex-1 select-text rounded-[7px] border border-line bg-background px-[9px] text-sm placeholder:text-ink-2 focus:border-logo-primary focus:outline-none focus:ring-1 focus:ring-logo-primary"
         />
         <Button type="submit" disabled={checking || !key.trim()}>
           {t(checking ? "app.ai.checking" : "app.ai.save")}
