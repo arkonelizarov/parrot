@@ -12,7 +12,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every four hours and installs with one click (`src-tauri/src/updates.rs`).
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and the window is closed, or with one click (`src-tauri/src/updates.rs`).
 
 ## Build
 

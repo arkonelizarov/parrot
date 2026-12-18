@@ -20,7 +20,9 @@ Press a shortcut, talk, and the text appears where your cursor is.
 - **Instruction for AI.** Turns loose speech into a clear task: no filler, no swearing, nothing lost. It also tells the AI how irritated you are.
 - **Translate to English.** Say it in Russian, get well-structured, natural English.
 
-You see your words while you speak, and the last text stays on the clipboard.
+You see your words while you speak, and the last text stays on the clipboard. If the AI doesn't answer, Parrot pastes what you said and tells you why.
+
+**History** keeps your texts and recordings on your Mac, so you can play, copy or delete them. The last three texts are also in the menu bar.
 
 ## Private by design
 
