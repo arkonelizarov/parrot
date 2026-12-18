@@ -169,7 +169,6 @@ pub enum PasteMethod {
     None,
     ShiftInsert,
     CtrlShiftV,
-    ExternalScript,
 }
 
 /// How the transcribe shortcut's key events drive a recording.
@@ -547,8 +546,6 @@ pub struct AppSettings {
     pub reliable_paste: bool,
     #[serde(default = "default_typing_tool")]
     pub typing_tool: TypingTool,
-    #[serde(default)]
-    pub external_script_path: Option<String>,
     #[serde(default = "default_filler_word_removal_enabled")]
     pub filler_word_removal_enabled: bool,
     #[serde(default)]
@@ -1103,7 +1100,6 @@ pub fn get_default_settings() -> AppSettings {
         paste_delay_after_ms: default_paste_delay_after_ms(),
         reliable_paste: false,
         typing_tool: default_typing_tool(),
-        external_script_path: None,
         filler_word_removal_enabled: default_filler_word_removal_enabled(),
         custom_filler_words: None,
         chinese_script: default_chinese_script(),

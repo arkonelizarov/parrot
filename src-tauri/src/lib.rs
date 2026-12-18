@@ -16,6 +16,8 @@ mod language_detection;
 mod llm_client;
 mod managers;
 mod memory;
+#[cfg(target_os = "macos")]
+mod menu_window;
 mod notices;
 mod overlay;
 mod paste_tx;
@@ -30,7 +32,6 @@ mod shortcut;
 mod signal_handle;
 mod system_languages;
 mod transcription_coordinator;
-mod transcription_hook;
 mod tray;
 mod tray_i18n;
 mod updates;
@@ -328,6 +329,13 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     );
     let history_manager =
         Arc::new(HistoryManager::new(app_handle).expect("Failed to initialize history manager"));
+    // The window plays recordings from here, and can read no other file.
+    if let Err(e) = app_handle
+        .asset_protocol_scope()
+        .allow_directory(history_manager.recordings_dir(), false)
+    {
+        log::error!("Recordings can't be played: {e}");
+    }
 
     // Add managers to Tauri's managed state
     app_handle.manage(recording_manager.clone());
@@ -396,13 +404,20 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 }
             });
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        tray_builder = tray_builder.on_tray_icon_event(|tray, event| {
+            menu_window::on_tray_event(tray.app_handle(), &event)
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         tray_builder = tray_builder.show_menu_on_left_click(true);
     }
 
-    let tray = tray_builder
-        .on_menu_event(|app, event| match event.id.as_ref() {
+    #[cfg(not(target_os = "macos"))]
+    {
+        tray_builder = tray_builder.on_menu_event(|app, event| match event.id.as_ref() {
             "settings" => {
                 show_main_window(app);
             }
@@ -437,9 +452,11 @@ fn initialize_core_logic(app_handle: &AppHandle) {
                 }
             }
             _ => {}
-        })
-        .build(app_handle)
-        .unwrap();
+        });
+    }
+    let tray = tray_builder.build(app_handle).unwrap();
+    #[cfg(target_os = "macos")]
+    menu_window::attach(app_handle, &tray);
     app_handle.manage(tray);
 
     // Initialize tray menu with idle state
@@ -775,7 +792,6 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_paste_method_setting,
             shortcut::get_available_typing_tools,
             shortcut::change_typing_tool_setting,
-            shortcut::change_external_script_path_setting,
             shortcut::change_clipboard_handling_setting,
             shortcut::change_auto_submit_setting,
             shortcut::change_auto_submit_key_setting,

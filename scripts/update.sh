@@ -35,10 +35,13 @@ main() {
   echo "Downloading Parrot $latest"
   curl -fL --progress-bar -o "$TMP/Parrot.zip" "https://github.com/$REPO/releases/download/v$latest/Parrot.zip"
   ditto -x -k "$TMP/Parrot.zip" "$TMP"
-  # Only a build signed by Parrot's developer, or macOS would ask for the permissions again.
+  # Only Parrot, signed by its developer and checked by Apple, in the version asked for.
   codesign --verify --deep --strict \
-    -R='anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT"' "$TMP/Parrot.app" ||
+    -R='identifier "co.superdone.say" and anchor apple generic and certificate leaf[subject.OU] = "6HY86HTCHT" and notarized' \
+    "$TMP/Parrot.app" ||
     { echo "The download isn't signed by Parrot's developer, nothing was changed"; exit 1; }
+  [ "$(version "$TMP/Parrot.app")" = "$latest" ] ||
+    { echo "The download isn't Parrot $latest, nothing was changed"; exit 1; }
 
   # Replacing the files of a running app breaks it.
   if [ -d "$installed" ] && running; then

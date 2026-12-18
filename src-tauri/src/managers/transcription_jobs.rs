@@ -133,7 +133,7 @@ impl TranscriptionJobManager {
 
         let hm = self.app.state::<Arc<HistoryManager>>();
         let file_name = format!("handy-file-{}.wav", chrono::Utc::now().timestamp_millis());
-        let recording = hm.get_audio_file_path(&file_name);
+        let recording = hm.get_audio_file_path(&file_name)?;
         // Written aside and renamed, so a crash never leaves a partial one.
         let partial = recording.with_extension("wav.partial");
         if let Err(e) = save_wav_file(&partial, &samples)
@@ -319,7 +319,7 @@ impl TranscriptionJobManager {
         let tm = Arc::clone(&self.app.state::<Arc<TranscriptionManager>>());
         let entry = tauri::async_runtime::block_on(hm.get_entry_by_id(entry_id))?
             .ok_or_else(|| anyhow!("History entry {} not found", entry_id))?;
-        let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name))
+        let samples = read_wav_samples(hm.get_audio_file_path(&entry.file_name)?)
             .map_err(|e| anyhow!("Failed to load audio: {}", e))?;
         if samples.is_empty() {
             return Err(anyhow!("Recording has no audio samples"));

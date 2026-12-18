@@ -1,6 +1,8 @@
 fn main() {
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     build_apple_intelligence_bridge();
+    #[cfg(target_os = "macos")]
+    build_menu_window();
 
     generate_tray_translations();
 
@@ -21,7 +23,7 @@ fn main() {
 
     // CPAL (handy-recorder's and rodio's) links two CoreAudio functions that
     // only exist on macOS 14.2+. Weak-link the framework so Handy still
-    // launches on older macOS (minimumSystemVersion is 10.15).
+    // launches on macOS 14.0 and 14.1.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg=-Wl,-weak_framework,CoreAudio");
         link_clang_rt_osx();
@@ -322,7 +324,7 @@ fn generate_tray_translations() {
     );
 
     // Struct
-    out.push_str("#[derive(Debug, Clone)]\npub struct TrayStrings {\n");
+    out.push_str("// Each system shows only some of them.\n#[allow(dead_code)]\n#[derive(Debug, Clone)]\npub struct TrayStrings {\n");
     for (rust_field, _) in &fields {
         out.push_str(&format!("    pub {rust_field}: String,\n"));
     }
@@ -380,8 +382,7 @@ fn escape_string(s: &str) -> String {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn build_apple_intelligence_bridge() {
     use std::env;
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
+    use std::path::Path;
 
     const REAL_SWIFT_FILE: &str = "swift/apple_intelligence.swift";
     const STUB_SWIFT_FILE: &str = "swift/apple_intelligence_stub.swift";
@@ -391,24 +392,7 @@ fn build_apple_intelligence_bridge() {
     println!("cargo:rerun-if-changed={STUB_SWIFT_FILE}");
     println!("cargo:rerun-if-changed={BRIDGE_HEADER}");
 
-    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
-    let object_path = out_dir.join("apple_intelligence.o");
-    let static_lib_path = out_dir.join("libapple_intelligence.a");
-
-    // SDKROOT/SWIFTC env-var overrides let non-Xcode toolchains (e.g. nixpkgs
-    // with apple-sdk_* + standalone swift) bypass xcrun, which is Xcode-only.
-    let sdk_path = env::var("SDKROOT").unwrap_or_else(|_| {
-        String::from_utf8(
-            Command::new("xcrun")
-                .args(["--sdk", "macosx", "--show-sdk-path"])
-                .output()
-                .expect("Failed to locate macOS SDK")
-                .stdout,
-        )
-        .expect("SDK path is not valid UTF-8")
-        .trim()
-        .to_string()
-    });
+    let sdk_path = swift_sdk_path();
 
     // Check if the SDK supports FoundationModels (required for Apple Intelligence)
     let framework_path =
@@ -459,20 +443,68 @@ fn build_apple_intelligence_bridge() {
         panic!("Source file {} is missing!", source_file);
     }
 
-    // See SDKROOT note above — same env-override pattern for non-Xcode toolchains.
-    let swiftc_path = env::var("SWIFTC").unwrap_or_else(|_| {
-        String::from_utf8(
-            Command::new("xcrun")
-                .args(["--find", "swiftc"])
-                .output()
-                .expect("Failed to locate swiftc")
-                .stdout,
-        )
-        .expect("swiftc path is not valid UTF-8")
+    // Use macOS 11.0 as deployment target for compatibility
+    // The @available(macOS 26.0, *) checks in Swift handle runtime availability
+    // Weak linking for FoundationModels is handled via cargo:rustc-link-arg below
+    build_swift(
+        "apple_intelligence",
+        source_file,
+        "11.0",
+        &["-import-objc-header", BRIDGE_HEADER],
+    );
+    println!("cargo:rustc-link-lib=framework=Foundation");
+
+    if has_foundation_models {
+        // Use weak linking so the app can launch on systems without FoundationModels
+        println!("cargo:rustc-link-arg=-weak_framework");
+        println!("cargo:rustc-link-arg=FoundationModels");
+    }
+}
+
+/// The window under the menu bar icon, see `menu_window.rs`.
+#[cfg(target_os = "macos")]
+fn build_menu_window() {
+    const SWIFT_FILE: &str = "swift/menu_window.swift";
+    println!("cargo:rerun-if-changed={SWIFT_FILE}");
+    build_swift("menu_window", SWIFT_FILE, "14.0", &[]);
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+}
+
+// SDKROOT/SWIFTC env-var overrides let non-Xcode toolchains (e.g. nixpkgs
+// with apple-sdk_* + standalone swift) bypass xcrun, which is Xcode-only.
+#[cfg(target_os = "macos")]
+fn swift_sdk_path() -> String {
+    std::env::var("SDKROOT").unwrap_or_else(|_| xcrun(&["--sdk", "macosx", "--show-sdk-path"]))
+}
+
+#[cfg(target_os = "macos")]
+fn xcrun(args: &[&str]) -> String {
+    let output = std::process::Command::new("xcrun")
+        .args(args)
+        .output()
+        .expect("Failed to run xcrun");
+    String::from_utf8(output.stdout)
+        .expect("xcrun's answer is not valid UTF-8")
         .trim()
         .to_string()
-    });
+}
 
+/// Compiles one Swift file into a static library and links it.
+#[cfg(target_os = "macos")]
+fn build_swift(name: &str, source_file: &str, macos: &str, extra: &[&str]) {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR not set"));
+    let object_path = out_dir.join(format!("{name}.o"));
+    let static_lib_path = out_dir.join(format!("lib{name}.a"));
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("aarch64") => "arm64",
+        _ => "x86_64",
+    };
+
+    let sdk_path = swift_sdk_path();
+    let swiftc_path = std::env::var("SWIFTC").unwrap_or_else(|_| xcrun(&["--find", "swiftc"]));
     let toolchain_swift_lib = Path::new(&swiftc_path)
         .parent()
         .and_then(|p| p.parent())
@@ -480,9 +512,6 @@ fn build_apple_intelligence_bridge() {
         .expect("Unable to determine Swift toolchain lib directory");
     let sdk_swift_lib = Path::new(&sdk_path).join("usr/lib/swift");
 
-    // Use macOS 11.0 as deployment target for compatibility
-    // The @available(macOS 26.0, *) checks in Swift handle runtime availability
-    // Weak linking for FoundationModels is handled via cargo:rustc-link-arg below
     let status = Command::new(&swiftc_path)
         .args([
             // Without this flag swiftc treats single-file input as script
@@ -494,61 +523,36 @@ fn build_apple_intelligence_bridge() {
             // no `_main` is emitted. See:
             //   https://forums.swift.org/t/main-in-a-single-swift-file/63079
             "-parse-as-library",
+            "-module-name",
+            name,
             "-target",
-            "arm64-apple-macosx11.0",
+            &format!("{arch}-apple-macosx{macos}"),
             "-sdk",
             &sdk_path,
             "-O",
-            "-import-objc-header",
-            BRIDGE_HEADER,
-            "-c",
-            source_file,
-            "-o",
-            object_path
-                .to_str()
-                .expect("Failed to convert object path to string"),
         ])
+        .args(extra)
+        .args(["-c", source_file, "-o"])
+        .arg(&object_path)
         .status()
-        .expect("Failed to invoke swiftc for Apple Intelligence bridge");
-
-    if !status.success() {
-        panic!("swiftc failed to compile {source_file}");
-    }
+        .expect("Failed to invoke swiftc");
+    assert!(status.success(), "swiftc failed to compile {source_file}");
 
     let status = Command::new("libtool")
-        .args([
-            "-static",
-            "-o",
-            static_lib_path
-                .to_str()
-                .expect("Failed to convert static lib path to string"),
-            object_path
-                .to_str()
-                .expect("Failed to convert object path to string"),
-        ])
+        .args(["-static", "-o"])
+        .arg(&static_lib_path)
+        .arg(&object_path)
         .status()
-        .expect("Failed to create static library for Apple Intelligence bridge");
-
-    if !status.success() {
-        panic!("libtool failed for Apple Intelligence bridge");
-    }
+        .expect("Failed to run libtool");
+    assert!(status.success(), "libtool failed for {name}");
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
-    println!("cargo:rustc-link-lib=static=apple_intelligence");
+    println!("cargo:rustc-link-lib=static={name}");
     println!(
         "cargo:rustc-link-search=native={}",
         toolchain_swift_lib.display()
     );
     println!("cargo:rustc-link-search=native={}", sdk_swift_lib.display());
-    println!("cargo:rustc-link-lib=framework=Foundation");
-
-    if has_foundation_models {
-        // Use weak linking so the app can launch on systems without FoundationModels
-        println!("cargo:rustc-link-arg=-weak_framework");
-        println!("cargo:rustc-link-arg=FoundationModels");
-    }
-
-    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }
 
 /// Returns true when the active developer directory is the standalone Command

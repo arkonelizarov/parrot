@@ -349,7 +349,7 @@ pub struct LanguageDetectorFile {
     pub revision: String,
     pub filename: String,
     pub size_bytes: u64,
-    sha256: String,
+    pub sha256: String,
     /// The detector's own codes (`iw`, `jw`, `tl`, `no` included).
     pub labels: Vec<String>,
 }
@@ -405,6 +405,15 @@ pub fn mirror_fallbacks(model_id: &str) -> Vec<MirrorFile> {
         &file.sha256,
         file.size,
     )
+}
+
+/// What a transcription model's file must hash to, if the catalog lists it.
+pub fn sha256(repo_id: &str, filename: &str) -> Option<String> {
+    transcription_models()
+        .filter(|m| m.repository == repo_id)
+        .flat_map(|m| m.files.values())
+        .find(|f| f.filename == filename)
+        .map(|f| f.sha256.clone())
 }
 
 /// Ordered mirror URLs for the language detector's file.
