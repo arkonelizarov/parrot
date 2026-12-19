@@ -10,6 +10,9 @@ TEAM=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')
 [ -n "$TEAM" ] && [ "$TEAM" != "not set" ] || { echo "Sign the app with a developer certificate first"; exit 1; }
 
 WORK=$(mktemp -d)
+# Spotlight doesn't look into a folder named so.
+mv "$WORK" "$WORK.noindex"
+WORK=$WORK.noindex
 UNREGISTER=$(cd "$(dirname "$0")" && pwd)/unregister.sh
 # Xcode keeps another copy in the archive's Submissions, so look for all of them.
 forget() {

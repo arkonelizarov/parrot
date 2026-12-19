@@ -32,16 +32,17 @@ export const Shortcut: React.FC<ShortcutProps> = ({
   const osType = useOsType();
   const { getSetting, updateBinding } = useSettings();
   const ref = useRef<HTMLDivElement>(null);
-  // An optional shortcut may well be Esc, so only clicking away stops.
   const { capturing, partial, start, cancel } = useShortcutCapture(id, osType, {
-    escapeCancels: !optional,
+    escapeCancels: true,
+    deleteClears: optional,
   });
   usePressAway(capturing, ref, cancel);
 
   const binding = getSetting("bindings")?.[id]?.current_binding ?? "";
   const unset = optional && binding.trim() === "";
+  // More room to click than the text takes.
   const link =
-    "cursor-pointer rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
+    "-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
   return (
     <div
@@ -53,7 +54,11 @@ export const Shortcut: React.FC<ShortcutProps> = ({
         </h2>
         <p className="mt-[1px] text-xs leading-[1.4] text-ink-2">
           {capturing
-            ? t(optional ? "app.shortcut.clickAway" : "app.shortcut.escape")
+            ? t(
+                optional
+                  ? "app.shortcut.escapeOrDelete"
+                  : "app.shortcut.escape",
+              )
             : detail}
           {optional && !unset && !capturing && (
             <>

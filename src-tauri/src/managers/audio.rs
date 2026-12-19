@@ -661,7 +661,10 @@ impl AudioRecordingManager {
 
         // Always-on?  Open immediately.
         if matches!(mode, MicrophoneMode::AlwaysOn) {
-            manager.start_microphone_stream()?;
+            // A dictation opens it again, and says what is wrong.
+            if let Err(e) = manager.start_microphone_stream() {
+                warn!("Failed to open the microphone at start: {e}");
+            }
         }
 
         Ok(manager)

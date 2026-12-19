@@ -40,9 +40,10 @@ const CONCEALMENT_TYPES: [&str; 3] = [
 ];
 
 /// Puts `text` on the pasteboard with the same marks, for a paste on a timer.
-pub fn write_concealed(pasteboard: &NSPasteboard, text: &str) -> Result<(), String> {
+/// Returns the pasteboard's count, which changes as soon as anyone else writes to it.
+pub fn write_concealed(pasteboard: &NSPasteboard, text: &str) -> Result<NSInteger, String> {
     autoreleasepool(|_| {
-        pasteboard.clearContents();
+        let ours = pasteboard.clearContents();
         // SAFETY: NSPasteboardTypeString is a read-only framework static.
         let string_type = unsafe { NSPasteboardTypeString };
         // The marks first, so that nobody finds the text without them.
@@ -50,7 +51,7 @@ pub fn write_concealed(pasteboard: &NSPasteboard, text: &str) -> Result<(), Stri
             pasteboard.setString_forType(&NSString::from_str(""), &NSString::from_str(mark))
         });
         if marked && pasteboard.setString_forType(&NSString::from_str(text), string_type) {
-            Ok(())
+            Ok(ours)
         } else {
             Err("Failed to write to clipboard".to_string())
         }

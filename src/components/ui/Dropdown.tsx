@@ -112,7 +112,7 @@ export const Dropdown: React.FC<DropdownProps> = ({
       <button
         type="button"
         ref={triggerRef}
-        className={`px-2 py-[4px] text-sm border rounded-[7px] w-full text-start grid grid-cols-[1fr_auto] gap-[6px] items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+        className={`min-h-[24px] px-2 py-[4px] text-sm border rounded-[7px] w-full text-start grid grid-cols-[1fr_auto] gap-[6px] items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
           look === "field"
             ? "min-w-[200px] bg-card border-line"
             : `max-w-[300px] border-transparent text-ink-2 ${isOpen ? "bg-wash" : ""}`

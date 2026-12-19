@@ -31,6 +31,8 @@ use super::trust_watch::TrustWatch;
 #[derive(Clone)]
 pub(crate) struct TapRunLoop(CFRetained<CFRunLoop>);
 
+// SAFETY: only `stop` uses it, and CFRunLoopPerformBlock and CFRunLoopWakeUp may be
+// called from any thread.
 unsafe impl Send for TapRunLoop {}
 
 impl TapRunLoop {
@@ -52,6 +54,7 @@ impl TapRunLoop {
                 rl.stop();
             }
         });
+        // SAFETY: the run loop copies the block, which borrows nothing.
         unsafe {
             self.0.perform_block(
                 objc2_core_foundation::kCFRunLoopCommonModes.map(|m| m.as_ref()),
@@ -615,6 +618,7 @@ impl Drop for InstalledTap {
     fn drop(&mut self) {
         // The port goes first: from here on the system no longer waits for us.
         CFMachPort::invalidate(&self.port);
+        // SAFETY: a constant of the system.
         self.run_loop.remove_source(Some(&self.source), unsafe {
             objc2_core_foundation::kCFRunLoopCommonModes
         });
@@ -672,6 +676,7 @@ fn run_event_tap(
         };
         match keys {
             Ok(keys) => {
+                // Safety: as above.
                 let mouse = unsafe {
                     InstalledTap::install(
                         CGEventTapOptions::ListenOnly,
@@ -683,6 +688,7 @@ fn run_event_tap(
                 if let Err(e) = &mouse {
                     log::warn!("Mouse buttons can't be watched: {e}");
                 }
+                // Safety: ctx is still ours, and only shared references to it exist.
                 unsafe {
                     (*ctx).tap.set(Some(NonNull::from(&*keys.port)));
                     (*ctx).last_disabled.set(None);
@@ -706,6 +712,7 @@ fn run_event_tap(
                 // that keeps being switched off.
                 CFRunLoop::run();
 
+                // Safety: as above, here and after the taps are gone.
                 unsafe { (*ctx).tap.set(None) };
                 drop(mouse);
                 drop(keys);
@@ -726,6 +733,7 @@ fn run_event_tap(
         wait_until_trusted(&running, &mut watch);
 
         // Events were missed meanwhile.
+        // Safety: ctx is freed only after this loop.
         if let Ok(mut state) = unsafe { (*ctx).state.lock() } {
             reconcile_modifiers(
                 &mut state.current_modifiers,

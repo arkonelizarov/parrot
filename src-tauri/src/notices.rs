@@ -39,6 +39,16 @@ pub enum NoticeSource {
     Settings,
     /// The settings can't be written.
     Saving,
+    /// The history was lost, or can't be opened.
+    History,
+    /// A dictation didn't get into the history.
+    HistoryEntry,
+    /// Something couldn't be deleted from the history when its time was up.
+    HistoryCleanup,
+    /// The Keychain didn't take over an older key.
+    AiKey,
+    /// Parrot runs from where it can't stay.
+    Place,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -59,6 +69,12 @@ pub enum NoticeCode {
     UpdateFailed,
     SettingsReset,
     SettingsNotSaved,
+    HistoryReset,
+    HistoryUnavailable,
+    HistoryNotSaved,
+    HistoryNotDeleted,
+    AiKeyNotInKeychain,
+    MoveToApplications,
 }
 
 impl NoticeCode {
@@ -74,11 +90,17 @@ impl NoticeCode {
             | Self::ModelLoadFailed
             | Self::NoModelSelected
             | Self::UpdateFailed
-            | Self::SettingsNotSaved => NoticeLevel::Error,
+            | Self::SettingsNotSaved
+            | Self::HistoryUnavailable
+            | Self::HistoryNotDeleted => NoticeLevel::Error,
             Self::PostProcessFailed
             | Self::AiKeyRejected
             | Self::AiOffline
-            | Self::SettingsReset => NoticeLevel::Warning,
+            | Self::SettingsReset
+            | Self::HistoryReset
+            | Self::HistoryNotSaved
+            | Self::AiKeyNotInKeychain
+            | Self::MoveToApplications => NoticeLevel::Warning,
         }
     }
 
@@ -100,6 +122,12 @@ impl NoticeCode {
             Self::UpdateFailed => &strings.update_failed_title,
             Self::SettingsReset => &strings.settings_reset_title,
             Self::SettingsNotSaved => &strings.settings_not_saved_title,
+            Self::HistoryReset => &strings.history_reset_title,
+            Self::HistoryUnavailable => &strings.history_unavailable_title,
+            Self::HistoryNotSaved => &strings.history_not_saved_title,
+            Self::HistoryNotDeleted => &strings.history_not_deleted_title,
+            Self::AiKeyNotInKeychain => &strings.ai_key_not_in_keychain_title,
+            Self::MoveToApplications => &strings.move_to_applications_title,
         }
     }
 }
@@ -303,7 +331,10 @@ mod tests {
         app.manage(NoticeStore::default());
         let not_saved = Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Saving);
         add(app.handle(), not_saved.clone());
-        assert_eq!(*app.state::<NoticeStore>().lock(), [not_saved.clone()]);
+        assert_eq!(
+            *app.state::<NoticeStore>().lock(),
+            std::slice::from_ref(&not_saved)
+        );
 
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events![NoticesChanged])

@@ -61,18 +61,8 @@ pub(crate) fn write_text_to_clipboard(app_handle: &AppHandle, text: &str) -> Res
         .map_err(|e| format!("Failed to write to clipboard: {}", e))
 }
 
-/// Puts the transcript on the clipboard only to be pasted: on macOS it's marked, so
-/// that clipboard managers don't keep it.
-fn write_transcript_to_paste(app_handle: &AppHandle, text: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = app_handle;
-        crate::paste_tx::write_concealed(text)
-    }
-    #[cfg(not(target_os = "macos"))]
-    write_text_to_clipboard(app_handle, text)
-}
-
+// macOS gives the clipboard back by itself, see `paste_tx::borrow_clipboard`.
+#[cfg(any(test, not(target_os = "macos")))]
 fn finish_clipboard_paste(
     paste_result: Result<(), String>,
     paste_delay_after_ms: u64,
@@ -83,7 +73,46 @@ fn finish_clipboard_paste(
     paste_result
 }
 
+/// Pastes text using the clipboard. What was on it comes back a little later, unless
+/// something else was copied meanwhile.
+#[cfg(target_os = "macos")]
+fn paste_via_clipboard(
+    text: &str,
+    app_handle: &AppHandle,
+    paste_method: &PasteMethod,
+    paste_delay_ms: u64,
+    _paste_delay_after_ms: u64,
+) -> Result<(), String> {
+    // The text stays on the clipboard then, so there is nothing to save or give back.
+    let keeps_text =
+        get_settings(app_handle).clipboard_handling == ClipboardHandling::CopyToClipboard;
+    let borrowed = if keeps_text {
+        crate::paste_tx::take_clipboard(text)?;
+        None
+    } else {
+        Some(crate::paste_tx::borrow_clipboard(text)?)
+    };
+    std::thread::sleep(Duration::from_millis(paste_delay_ms));
+    let result = send_paste_keys(app_handle, *paste_method);
+    if let Some(borrowed) = borrowed {
+        borrowed.give_back_later();
+    }
+    result
+}
+
+/// The legacy path cannot detect a mistimed chord, so it keeps the conservative
+/// 100ms modifier hold.
+fn send_paste_keys(app_handle: &AppHandle, paste_method: PasteMethod) -> Result<(), String> {
+    with_enigo(app_handle, move |enigo| match paste_method {
+        PasteMethod::CtrlV => input::send_paste_ctrl_v(enigo, 100),
+        PasteMethod::CtrlShiftV => input::send_paste_ctrl_shift_v(enigo, 100),
+        PasteMethod::ShiftInsert => input::send_paste_shift_insert(enigo, 100),
+        _ => Err("Invalid paste method for clipboard paste".into()),
+    })
+}
+
 /// Pastes text using the clipboard: saves current content, writes text, sends paste keystroke, restores clipboard.
+#[cfg(not(target_os = "macos"))]
 fn paste_via_clipboard(
     text: &str,
     app_handle: &AppHandle,
@@ -120,7 +149,7 @@ fn paste_via_clipboard(
     };
 
     // Write text to clipboard first
-    if let Err(e) = write_transcript_to_paste(app_handle, text) {
+    if let Err(e) = write_text_to_clipboard(app_handle, text) {
         #[cfg(target_os = "linux")]
         if let Some(saved) = saved_primary {
             crate::primary_selection::restore(saved);
@@ -142,15 +171,7 @@ fn paste_via_clipboard(
 
         // Fall back to enigo if no native tool handled it
         if !key_combo_sent {
-            let paste_method = *paste_method;
-            with_enigo(app_handle, move |enigo| match paste_method {
-                // The legacy path cannot detect a mistimed chord, so it keeps the
-                // conservative 100ms modifier hold.
-                PasteMethod::CtrlV => input::send_paste_ctrl_v(enigo, 100),
-                PasteMethod::CtrlShiftV => input::send_paste_ctrl_shift_v(enigo, 100),
-                PasteMethod::ShiftInsert => input::send_paste_shift_insert(enigo, 100),
-                _ => Err("Invalid paste method for clipboard paste".into()),
-            })?;
+            send_paste_keys(app_handle, *paste_method)?;
         }
 
         Ok(())

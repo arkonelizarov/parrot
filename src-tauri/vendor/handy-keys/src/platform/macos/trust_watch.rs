@@ -53,6 +53,8 @@ fn start() {
     static START: Once = Once::new();
     START.call_once(|| {
         if let Some(center) = CFNotificationCenter::distributed_center() {
+            // SAFETY: no observer to outlive, and the callback is a plain function that
+            // looks at none of its arguments.
             unsafe {
                 center.add_observer(
                     std::ptr::null(),

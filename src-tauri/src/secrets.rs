@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use log::{error, info};
 use tauri::AppHandle;
 
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::settings::{self, AppSettings};
 
 /// Where a key is kept, by the name of its account.
@@ -110,6 +111,17 @@ mod keychain {
         }
     }
 
+    /// Without reading the key, which could make macOS ask for a password.
+    pub fn has(provider_id: &str) -> bool {
+        [
+            (SERVICE, provider_id.to_string()),
+            (SERVICE, super::waiting(provider_id)),
+            (OLD_SERVICE, provider_id.to_string()),
+        ]
+        .iter()
+        .any(|(service, account)| find(service, account).is_ok_and(|found| !found.is_empty()))
+    }
+
     pub fn write(provider_id: &str, key: &str) -> Result<(), String> {
         super::replace(&mut Keychain, provider_id, key)?;
         match delete(OLD_SERVICE, provider_id) {
@@ -193,6 +205,18 @@ pub fn ai_key(settings: &AppSettings, provider_id: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Whether there is a key for a service, without reading it.
+pub fn has_ai_key(settings: &AppSettings, provider_id: &str) -> bool {
+    #[cfg(all(target_os = "macos", not(test)))]
+    if keychain::has(provider_id) {
+        return true;
+    }
+    settings
+        .post_process_api_keys
+        .get(provider_id)
+        .is_some_and(|key| !key.is_empty())
+}
+
 /// Keeps `key` for a service; an empty one removes it.
 pub fn set_ai_key(app: &AppHandle, provider_id: &str, key: &str) -> Result<(), String> {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -207,7 +231,14 @@ pub fn set_ai_key(app: &AppHandle, provider_id: &str, key: &str) -> Result<(), S
     settings
         .post_process_api_keys
         .insert(provider_id.to_string(), in_settings.to_string());
+    let all_moved = settings
+        .post_process_api_keys
+        .values()
+        .all(String::is_empty);
     settings::write_settings(app, settings);
+    if all_moved {
+        notices::clear(app, NoticeSource::AiKey);
+    }
     Ok(())
 }
 
@@ -225,11 +256,21 @@ pub fn move_keys_to_keychain(app: &AppHandle) {
     if saved.is_empty() {
         return;
     }
+    let mut all_moved = true;
     for (provider_id, key) in &saved {
         match set_ai_key(app, provider_id, key) {
             Ok(()) => info!("Moved the AI key for '{provider_id}' to the Keychain"),
-            Err(e) => error!("Could not move the AI key for '{provider_id}': {e}"),
+            Err(e) => {
+                error!("Could not move the AI key for '{provider_id}': {e}");
+                all_moved = false;
+            }
         }
+    }
+    if !all_moved {
+        notices::raise(
+            app,
+            Notice::new(NoticeCode::AiKeyNotInKeychain, NoticeSource::AiKey),
+        );
     }
 }
 

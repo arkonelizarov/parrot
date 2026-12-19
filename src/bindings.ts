@@ -223,7 +223,7 @@ async changeAutoSubmitKeySetting(key: string) : Promise<Result<null, string>> {
 },
 /**
  * Checks the key with its service, then saves it and turns the two shortcuts
- * on. An empty key removes the saved one and turns them off.
+ * on. An empty key removes every saved one and turns them off.
  * 
  * Fails with `unknown-key` when no service has keys like it, `rejected` when
  * the service refuses it, `not-saved` when the Keychain does, or `unreachable`.
@@ -236,11 +236,28 @@ async setAiKey(apiKey: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async setUnsavedInput(unsaved: boolean) : Promise<void> {
+    await TAURI_INVOKE("set_unsaved_input", { unsaved });
+},
+/**
+ * Whether a key is kept that the two shortcuts don't use, such as one that couldn't
+ * be deleted.
+ */
+async hasUnusedAiKey() : Promise<boolean> {
+    return await TAURI_INVOKE("has_unused_ai_key");
+},
 /**
  * Whether Parrot needs its permissions again because of its new name.
  */
 async isJustRenamed() : Promise<boolean> {
     return await TAURI_INVOKE("is_just_renamed");
+},
+/**
+ * Whether Parrot was opened right from the disk image it came in, or from the place
+ * where macOS puts a download that was never moved. Both can only be read.
+ */
+async runsFromADiskImage() : Promise<boolean> {
+    return await TAURI_INVOKE("runs_from_a_disk_image");
 },
 /**
  * Finishes the move once the user is there, because macOS may ask them for the
@@ -916,7 +933,11 @@ shortcut_activation?: ShortcutActivation;
  * Hold-or-toggle only: a press held at least this long is push-to-talk,
  * anything shorter is a tap that locks recording on.
  */
-hold_threshold_ms?: number; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; update_checks_enabled?: boolean; 
+hold_threshold_ms?: number; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; 
+/**
+ * What the user chose for it while Parrot was on the disk image it came in.
+ */
+autostart_in_disk_image?: boolean | null; update_checks_enabled?: boolean; 
 /**
  * Install a new release without being asked. Off, Parrot only offers it.
  */
@@ -1017,7 +1038,11 @@ export type HistoryStats = { count: number;
 /**
  * The size of the recordings folder.
  */
-bytes: number }
+bytes: number; 
+/**
+ * Whether there is a damaged history that Delete all would delete.
+ */
+has_damaged_copy: boolean }
 export type HistoryEntry = { id: number; file_name: string; timestamp: number; saved: boolean; title: string; transcription_text: string; post_processed_text: string | null; post_process_prompt: string | null; post_process_requested: boolean; 
 /**
  * The name of the file this entry was transcribed from; `None` for a
@@ -1114,7 +1139,7 @@ export type AfterRename = { auto_launch: boolean; ai_key: boolean }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved" | "HistoryReset" | "HistoryUnavailable" | "HistoryNotSaved" | "HistoryNotDeleted" | "AiKeyNotInKeychain" | "MoveToApplications"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1129,7 +1154,7 @@ export type NoticeLevel =
  * overlay: a file job finishes while the user is doing something else, and
  * `Model` is a switch the user made in Settings or the tray.
  */
-export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving"
+export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving" | "history" | "historyentry" | "historycleanup" | "aikey" | "place"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

@@ -142,6 +142,7 @@ fn show_main_window(app: &AppHandle) {
 }
 
 fn show_main_window_on_main(app: &AppHandle) -> tauri::Result<()> {
+    updates::idle::main_window_focused(true);
     if app.get_webview_window("main").is_none() {
         create_main_window(app)?;
     }
@@ -187,8 +188,26 @@ fn release_hidden_main_window(app: &AppHandle) {
     });
 }
 
+#[cfg(target_os = "macos")]
+const SETTINGS_ITEM: &str = "app-settings";
+
+/// Tauri's menu for a Mac app has all but Settings….
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(parrot) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        let title = tray_i18n::get_tray_translations(None).app_settings;
+        let settings = MenuItem::with_id(app, SETTINGS_ITEM, title, true, Some("Cmd+,"))?;
+        // After About and the line under it.
+        parrot.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+    }
+    Ok(menu)
+}
+
 /// Builds the main window, hidden.
 fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+    updates::main_window_is_new();
     // Create main window programmatically so we can set data_directory
     // for portable mode (redirects WebView2 cache to portable Data dir)
     let mut win_builder =
@@ -476,16 +495,21 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     updates::watch(app_handle);
 
     renamed::settle_auto_launch(app_handle);
-    // Apply the autostart preference (SMAppService login item on macOS 13+,
-    // tauri-plugin-autostart elsewhere)
-    autostart::apply_autostart(
-        app_handle,
-        settings::get_settings(app_handle).autostart_enabled,
-    );
+    autostart::settle(app_handle);
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
     settings::report_problems(app_handle);
+    history_manager.watch();
+    if updates::runs_from_a_disk_image() {
+        notices::raise(
+            app_handle,
+            notices::Notice::new(
+                notices::NoticeCode::MoveToApplications,
+                notices::NoticeSource::Place,
+            ),
+        );
+    }
 }
 
 #[tauri::command]
@@ -821,6 +845,7 @@ pub fn run(mut cli_args: CliArgs) {
             renamed::is_just_renamed,
             renamed::finish_rename,
             rewrite::set_ai_key,
+            rewrite::has_unused_ai_key,
             rewrite::get_ai_prompt,
             rewrite::set_ai_prompt,
             shortcut::change_post_process_enabled_setting,
@@ -857,6 +882,8 @@ pub fn run(mut cli_args: CliArgs) {
             secure_input::get_secure_input_status,
             updates::get_update_status,
             updates::install_update,
+            updates::set_unsaved_input,
+            updates::runs_from_a_disk_image,
             show_main_window_command,
             commands::cancel_operation,
             commands::is_update_checks_locked,
@@ -977,7 +1004,14 @@ pub fn run(mut cli_args: CliArgs) {
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(tauri_nspanel::init());
+        builder = builder
+            .plugin(tauri_nspanel::init())
+            .menu(app_menu)
+            .on_menu_event(|app, event| {
+                if event.id() == SETTINGS_ITEM {
+                    show_main_window(app);
+                }
+            });
     }
 
     // Single-instance forwards CLI args to an already-running Handy and exits.
@@ -1208,6 +1242,9 @@ pub fn run(mut cli_args: CliArgs) {
                         log::error!("Failed to set activation policy: {}", e);
                     }
                 }
+            }
+            tauri::WindowEvent::Focused(focused) if window.label() == "main" => {
+                updates::idle::main_window_focused(*focused);
             }
             tauri::WindowEvent::ThemeChanged(theme) => {
                 log::info!("Theme changed to: {:?}", theme);

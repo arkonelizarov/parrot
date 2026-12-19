@@ -21,6 +21,8 @@ const NOTE: &str = "renamed";
 const SETTLED: &str = "";
 /// Only the old Parrot could ask macOS whether it was on, and it didn't get to.
 const AUTO_LAUNCH_UNKNOWN: &str = "auto-launch-unknown";
+/// It was on, and macOS has to be told again under the new name; see `claim_auto_launch`.
+const AUTO_LAUNCH_CLAIMED: &str = "auto-launch-claimed";
 /// It was turned off because of that.
 const AUTO_LAUNCH_OFF: &str = "auto-launch-off";
 
@@ -175,6 +177,18 @@ pub fn settle_auto_launch(app: &AppHandle) {
     }
 }
 
+/// Whether Parrot has to add itself to the login items under its new name: the old one
+/// took itself out just before the update. True only once, so that it never undoes what
+/// the user does in System Settings later.
+pub fn claim_auto_launch(app: &AppHandle) -> bool {
+    note_path(app).is_some_and(|path| claim(&path))
+}
+
+fn claim(note: &std::path::Path) -> bool {
+    std::fs::read_to_string(note).is_ok_and(|text| text == SETTLED)
+        && std::fs::write(note, AUTO_LAUNCH_CLAIMED).is_ok()
+}
+
 /// Whether Parrot needs its permissions again because of its new name.
 #[tauri::command]
 #[specta::specta]
@@ -254,6 +268,23 @@ mod tests {
             fs::read_to_string(new.join(NOTE)).unwrap(),
             AUTO_LAUNCH_UNKNOWN
         );
+    }
+
+    #[test]
+    fn the_new_name_gets_the_login_item_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let note = folder.path().join(NOTE);
+        // An ordinary start, long after the rename.
+        assert!(!claim(&note));
+        assert!(!note.exists());
+        fs::write(&note, AUTO_LAUNCH_OFF).unwrap();
+        assert!(!claim(&note));
+
+        fs::write(&note, SETTLED).unwrap();
+        assert!(claim(&note));
+        assert!(!claim(&note));
+        // The permissions are still to be asked for.
+        assert!(note.exists());
     }
 
     #[test]

@@ -24,7 +24,11 @@ pub fn is_update_checks_locked() -> bool {
 #[tauri::command]
 #[specta::specta]
 pub fn get_app_settings(app: AppHandle) -> Result<AppSettings, String> {
-    Ok(get_settings(&app))
+    let mut settings = get_settings(&app);
+    // What really is, not what was chosen.
+    settings.autostart_enabled = crate::autostart::is_on(&app);
+    settings.keyboard_implementation = crate::shortcut::implementation(&settings);
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -138,17 +142,31 @@ pub fn shortcuts_initialized(app: &AppHandle) -> bool {
 #[tauri::command]
 pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     let mut settings = crate::settings::get_settings(&app);
-    if !finishes_setup(&mut settings) {
+    if !finishes_setup(&mut settings, crate::updates::runs_from_a_disk_image()) {
         return Ok(());
     }
+    let turn_on = wants_auto_launch(&mut settings);
     crate::settings::write_settings(&app, settings);
-    crate::shortcut::change_autostart_setting(app, true)
+    if !turn_on {
+        return Ok(());
+    }
+    // Setup is done either way, and the icon shows that it is off.
+    if let Err(e) = crate::shortcut::change_autostart_setting(app, true) {
+        log::warn!("Could not turn Auto-launch on after setup: {e}");
+    }
+    Ok(())
 }
 
 /// `false` if setup was finished before: it can come back for a missing permission,
-/// and Auto-launch is the user's choice by then.
-fn finishes_setup(settings: &mut AppSettings) -> bool {
-    !std::mem::replace(&mut settings.onboarding_completed, true)
+/// and Auto-launch is the user's choice by then. On a disk image it doesn't count: it
+/// will once Parrot is where it stays.
+fn finishes_setup(settings: &mut AppSettings, in_disk_image: bool) -> bool {
+    !in_disk_image && !std::mem::replace(&mut settings.onboarding_completed, true)
+}
+
+/// Not if it was turned off while Parrot was on the disk image.
+fn wants_auto_launch(settings: &mut AppSettings) -> bool {
+    settings.autostart_in_disk_image.take() != Some(false)
 }
 
 #[cfg(test)]
@@ -160,7 +178,25 @@ mod tests {
     fn only_the_first_setup_turns_auto_launch_on() {
         let mut settings = get_default_settings();
         assert!(!settings.autostart_enabled);
-        assert!(finishes_setup(&mut settings));
-        assert!(!finishes_setup(&mut settings));
+        assert!(finishes_setup(&mut settings, false));
+        assert!(!finishes_setup(&mut settings, false));
+    }
+
+    #[test]
+    fn setup_on_a_disk_image_does_not_count() {
+        let mut settings = get_default_settings();
+        assert!(!finishes_setup(&mut settings, true));
+        assert!(!settings.onboarding_completed);
+        // Moved to Applications, it is the first one.
+        assert!(wants_auto_launch(&mut settings));
+        assert!(finishes_setup(&mut settings, false));
+    }
+
+    #[test]
+    fn auto_launch_turned_off_on_a_disk_image_stays_off() {
+        let mut settings = get_default_settings();
+        crate::autostart::remember(&mut settings, false, true);
+        assert!(!wants_auto_launch(&mut settings));
+        assert_eq!(settings.autostart_in_disk_image, None);
     }
 }
