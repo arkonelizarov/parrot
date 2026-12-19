@@ -293,6 +293,12 @@ pub fn set_unsaved_input(unsaved: bool) {
     UNSAVED_INPUT.store(unsaved, Ordering::SeqCst);
 }
 
+/// For a main window that is about to be built: nothing is typed into it yet. The page
+/// of the last one went with its window, and couldn't say that its text is gone.
+pub fn main_window_is_new() {
+    UNSAVED_INPUT.store(false, Ordering::SeqCst);
+}
+
 /// How long ago something was last done.
 pub mod idle {
     use std::sync::{Mutex, PoisonError};
@@ -1051,6 +1057,14 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert!(!is_on_a_read_only_disk(folder.path()));
         assert!(!is_on_a_read_only_disk(&folder.path().join("missing")));
+    }
+
+    #[test]
+    fn text_lost_with_its_window_holds_no_update_back() {
+        set_unsaved_input(true);
+        assert!(UNSAVED_INPUT.load(Ordering::SeqCst));
+        main_window_is_new();
+        assert!(!UNSAVED_INPUT.load(Ordering::SeqCst));
     }
 
     #[test]

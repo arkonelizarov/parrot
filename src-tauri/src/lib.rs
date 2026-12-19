@@ -190,6 +190,7 @@ fn release_hidden_main_window(app: &AppHandle) {
 
 /// Builds the main window, hidden.
 fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
+    updates::main_window_is_new();
     // Create main window programmatically so we can set data_directory
     // for portable mode (redirects WebView2 cache to portable Data dir)
     let mut win_builder =

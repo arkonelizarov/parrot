@@ -15,7 +15,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. `latest.json` is the one answer read without a limit on its size, because the updater plugin has no setting for one. It comes only from GitHub over HTTPS and has 30 seconds, and the archive it names is checked on its own. The Update button is there only where macOS doesn't let Parrot replace itself.
 
 ## Architecture
 
