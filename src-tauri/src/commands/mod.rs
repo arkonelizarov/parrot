@@ -24,7 +24,11 @@ pub fn is_update_checks_locked() -> bool {
 #[tauri::command]
 #[specta::specta]
 pub fn get_app_settings(app: AppHandle) -> Result<AppSettings, String> {
-    Ok(get_settings(&app))
+    let mut settings = get_settings(&app);
+    // What really is, not what was chosen.
+    settings.autostart_enabled = crate::autostart::is_on(&app);
+    settings.keyboard_implementation = crate::shortcut::implementation(&settings);
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -142,7 +146,11 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     crate::settings::write_settings(&app, settings);
-    crate::shortcut::change_autostart_setting(app, true)
+    // Setup is done either way, and the icon shows that it is off.
+    if let Err(e) = crate::shortcut::change_autostart_setting(app, true) {
+        log::warn!("Could not turn Auto-launch on after setup: {e}");
+    }
+    Ok(())
 }
 
 /// `false` if setup was finished before: it can come back for a missing permission,

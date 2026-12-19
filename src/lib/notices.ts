@@ -55,6 +55,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.aiKeyRejectedTitle",
     explanation: (t) => t("errors.aiKeyRejected"),
   },
+  AiKeyNotInKeychain: {
+    title: "errors.aiKeyNotInKeychainTitle",
+    explanation: (t) => t("errors.aiKeyNotInKeychain"),
+  },
   AiOffline: {
     title: "errors.aiOfflineTitle",
     explanation: (t) => t("errors.aiOffline"),
@@ -70,6 +74,22 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
   SettingsNotSaved: {
     title: "errors.settingsNotSavedTitle",
     explanation: (t) => t("errors.settingsNotSaved"),
+  },
+  HistoryReset: {
+    title: "errors.historyResetTitle",
+    explanation: (t) => t("errors.historyReset"),
+  },
+  HistoryUnavailable: {
+    title: "errors.historyUnavailableTitle",
+    explanation: (t) => t("errors.historyUnavailable"),
+  },
+  HistoryNotSaved: {
+    title: "errors.historyNotSavedTitle",
+    explanation: (t) => t("errors.historyNotSaved"),
+  },
+  HistoryNotDeleted: {
+    title: "errors.historyNotDeletedTitle",
+    explanation: (t) => t("errors.historyNotDeleted"),
   },
 };
 

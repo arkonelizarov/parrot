@@ -142,6 +142,7 @@ fn show_main_window(app: &AppHandle) {
 }
 
 fn show_main_window_on_main(app: &AppHandle) -> tauri::Result<()> {
+    updates::idle::main_window_focused(true);
     if app.get_webview_window("main").is_none() {
         create_main_window(app)?;
     }
@@ -476,16 +477,12 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     updates::watch(app_handle);
 
     renamed::settle_auto_launch(app_handle);
-    // Apply the autostart preference (SMAppService login item on macOS 13+,
-    // tauri-plugin-autostart elsewhere)
-    autostart::apply_autostart(
-        app_handle,
-        settings::get_settings(app_handle).autostart_enabled,
-    );
+    autostart::settle(app_handle);
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
     settings::report_problems(app_handle);
+    history_manager.watch();
 }
 
 #[tauri::command]
@@ -821,6 +818,7 @@ pub fn run(mut cli_args: CliArgs) {
             renamed::is_just_renamed,
             renamed::finish_rename,
             rewrite::set_ai_key,
+            rewrite::has_unused_ai_key,
             rewrite::get_ai_prompt,
             rewrite::set_ai_prompt,
             shortcut::change_post_process_enabled_setting,
@@ -1208,6 +1206,9 @@ pub fn run(mut cli_args: CliArgs) {
                         log::error!("Failed to set activation policy: {}", e);
                     }
                 }
+            }
+            tauri::WindowEvent::Focused(focused) if window.label() == "main" => {
+                updates::idle::main_window_focused(*focused);
             }
             tauri::WindowEvent::ThemeChanged(theme) => {
                 log::info!("Theme changed to: {:?}", theme);

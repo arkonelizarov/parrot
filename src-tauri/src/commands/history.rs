@@ -73,9 +73,8 @@ pub async fn update_history_limit(
     settings.history_limit = limit;
     crate::settings::write_settings(&app, settings);
 
-    history_manager
-        .cleanup_old_entries()
-        .map_err(|e| e.to_string())?;
+    // Says so itself if something old can't be deleted: the setting holds anyway.
+    history_manager.tidy();
 
     Ok(())
 }
@@ -117,9 +116,8 @@ pub async fn update_recording_retention_period(
     settings.recording_retention_period = retention_period;
     crate::settings::write_settings(&app, settings);
 
-    history_manager
-        .cleanup_old_entries()
-        .map_err(|e| e.to_string())?;
+    // Says so itself if something old can't be deleted: the setting holds anyway.
+    history_manager.tidy();
 
     Ok(())
 }

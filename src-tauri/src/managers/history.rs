@@ -1,18 +1,22 @@
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Local, Utc};
 use log::{debug, error, info, warn};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use rusqlite_migration::{MigrationDefinitionError, Migrations, M};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 use tauri::AppHandle;
 use tauri_specta::Event;
 
 use crate::language_detection::{LanguageDecision, LanguageSource};
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::settings::RecordingRetentionPeriod;
 
 fn is_plain_file_name(name: &str) -> bool {
     let mut parts = Path::new(name).components();
@@ -113,6 +117,246 @@ impl Drop for NewRecording {
     }
 }
 
+/// What became of the history when Parrot started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryHealth {
+    Fine,
+    /// It was damaged, so this is a new one. What is left of the old one is next to it.
+    Reset,
+    /// It couldn't be opened for a reason that may pass, so it was left as it is.
+    Unavailable,
+}
+
+/// What SQLite keeps next to a database.
+const SIDE_FILES: [&str; 3] = ["-journal", "-wal", "-shm"];
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Whether `error` says that the file isn't a history any more. A full disk, a lock
+/// or missing rights say nothing about what is in it.
+fn is_damage(error: &anyhow::Error) -> bool {
+    let of_sqlite = error.chain().find_map(|cause| {
+        cause
+            .downcast_ref::<rusqlite::Error>()
+            .or_else(|| match cause.downcast_ref() {
+                Some(rusqlite_migration::Error::RusqliteError { err, .. }) => Some(err),
+                _ => None,
+            })
+    });
+    match of_sqlite {
+        Some(error) => !matches!(
+            error.sqlite_error_code(),
+            Some(
+                ErrorCode::CannotOpen
+                    | ErrorCode::PermissionDenied
+                    | ErrorCode::ReadOnly
+                    | ErrorCode::DiskFull
+                    | ErrorCode::SystemIoFailure
+                    | ErrorCode::DatabaseBusy
+                    | ErrorCode::DatabaseLocked
+                    | ErrorCode::FileLockingProtocolFailed
+                    | ErrorCode::OutOfMemory
+            )
+        ),
+        None => error.downcast_ref::<rusqlite_migration::Error>().is_some(),
+    }
+}
+
+/// Opens the history, or starts a new one if it is damaged.
+fn open_or_replace(db_path: &Path, recordings_dir: &Path) -> HistoryHealth {
+    let mut health = HistoryHealth::Fine;
+    let mut opened = prepare_database(db_path, recordings_dir);
+    if let Some(e) = opened.as_ref().err().filter(|e| is_damage(e)) {
+        warn!("The history is damaged: {e}");
+        health = HistoryHealth::Reset;
+        opened = set_aside(db_path).and_then(|aside| {
+            info!("The damaged history is in {}", aside.display());
+            prepare_database(db_path, recordings_dir)
+        });
+    }
+    match opened {
+        Ok(0) => health,
+        // Recordings without a history: its file was emptied or deleted.
+        Ok(_) => HistoryHealth::Reset,
+        Err(e) => {
+            error!("The history can't be opened: {e}");
+            HistoryHealth::Unavailable
+        }
+    }
+}
+
+/// Moves a damaged history out of the way, never over one that was moved before.
+fn set_aside(db_path: &Path) -> Result<PathBuf> {
+    let aside = (1..)
+        .map(|number| db_path.with_extension(format!("damaged-{number}.db")))
+        .find(|aside| aside.symlink_metadata().is_err())
+        .ok_or_else(|| anyhow!("no name is free"))?;
+    fs::rename(db_path, &aside)?;
+    for suffix in SIDE_FILES {
+        match fs::rename(with_suffix(db_path, suffix), with_suffix(&aside, suffix)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    Ok(aside)
+}
+
+/// The files of every history that was set aside.
+fn damaged_copies(db_path: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let (Some(folder), Some(name)) = (db_path.parent(), db_path.file_stem()) else {
+        return Ok(Vec::new());
+    };
+    let start = format!("{}.damaged-", name.to_string_lossy());
+    let mut copies = Vec::new();
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        if file.file_name().to_string_lossy().starts_with(&start) && file.file_type()?.is_file() {
+            copies.push(file.path());
+        }
+    }
+    Ok(copies)
+}
+
+/// Deletes the damaged histories that `last_write` says are old enough. They hold
+/// texts too, so they go by the same rules as the history.
+fn delete_damaged_copies(db_path: &Path, is_old: impl Fn(SystemTime) -> bool) -> Result<()> {
+    let mut left = 0;
+    for copy in damaged_copies(db_path)? {
+        let deleted = copy
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .and_then(|at| {
+                if is_old(at) {
+                    fs::remove_file(&copy)
+                } else {
+                    Ok(())
+                }
+            });
+        match deleted {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                error!("Failed to delete {}: {e}", copy.display());
+                left += 1;
+            }
+            _ => {}
+        }
+    }
+    match left {
+        0 => Ok(()),
+        _ => Err(anyhow!("{left} damaged files could not be deleted")),
+    }
+}
+
+/// Opens the database and brings it up to date. Returns how many recordings a new
+/// history took in.
+fn prepare_database(path: &Path, recordings_dir: &Path) -> Result<usize> {
+    let mut conn = open_database(path)?;
+    let found: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if found != "ok" {
+        return Err(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            Some(found),
+        )
+        .into());
+    }
+
+    // tauri-plugin-sql used _sqlx_migrations table, rusqlite_migration uses user_version pragma
+    HistoryManager::migrate_from_tauri_plugin_sql(&conn)?;
+
+    // Validate migrations in debug builds
+    #[cfg(debug_assertions)]
+    Migrations::new(MIGRATIONS.to_vec())
+        .validate()
+        .expect("Invalid migrations");
+
+    let version_before: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    HistoryManager::apply_migrations(&mut conn)?;
+    let version_after: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version_after > version_before {
+        info!("Database migrated from version {version_before} to {version_after}");
+    }
+
+    let taken_in = take_in_recordings(&mut conn, recordings_dir)?;
+
+    // History works without it, and the next start tries again.
+    if let Err(e) = rewrite_once(&conn) {
+        warn!("Failed to rewrite the history: {e}");
+    }
+    Ok(taken_in)
+}
+
+/// Gives every recording an entry without a text if the history is new: otherwise
+/// nobody could find them, and they would be deleted as strays.
+fn take_in_recordings(conn: &mut Connection, recordings_dir: &Path) -> Result<usize> {
+    let is_new: bool = conn.query_row(
+        "SELECT (SELECT application_id FROM pragma_application_id) != ?1
+            AND NOT EXISTS (SELECT 1 FROM transcription_history)",
+        [REWRITTEN],
+        |row| row.get(0),
+    )?;
+    if !is_new {
+        return Ok(0);
+    }
+    let mut recordings = Vec::new();
+    for file in fs::read_dir(recordings_dir)? {
+        let file = file?;
+        if let (true, Ok(name)) = (file.file_type()?.is_file(), file.file_name().into_string()) {
+            if recording_name(&name) == Some(&name) {
+                recordings.push((recorded_at(&name, &file), name));
+            }
+        }
+    }
+    recordings.sort();
+    let all = conn.transaction()?;
+    for (timestamp, name) in &recordings {
+        all.execute(
+            "INSERT INTO transcription_history
+                (file_name, timestamp, saved, title, transcription_text)
+                VALUES (?1, ?2, 0, ?3, '')",
+            params![name, timestamp, title_of(*timestamp)],
+        )?;
+    }
+    all.commit()?;
+    Ok(recordings.len())
+}
+
+/// When a recording was made, in seconds: its name says it in milliseconds, and up
+/// to some version in seconds.
+fn recorded_at(name: &str, file: &fs::DirEntry) -> i64 {
+    const FIRST_IN_MILLISECONDS: i64 = 100_000_000_000;
+    let in_name = name
+        .strip_prefix("handy-")
+        .and_then(|name| name.strip_suffix(".wav"))
+        .and_then(|number| number.parse::<i64>().ok())
+        .filter(|number| *number > 0)
+        .map(|number| {
+            if number >= FIRST_IN_MILLISECONDS {
+                number / 1000
+            } else {
+                number
+            }
+        });
+    in_name.unwrap_or_else(|| {
+        file.metadata()
+            .and_then(|meta| meta.modified())
+            .map_or_else(|_| Utc::now(), DateTime::<Utc>::from)
+            .timestamp()
+    })
+}
+
+fn title_of(timestamp: i64) -> String {
+    match DateTime::from_timestamp(timestamp, 0) {
+        Some(at) => at
+            .with_timezone(&Local)
+            .format("%B %e, %Y - %l:%M%p")
+            .to_string(),
+        None => format!("Recording {timestamp}"),
+    }
+}
+
 /// The recording a file in the folder is, or was going to be.
 fn recording_name(file_name: &str) -> Option<&str> {
     let name = file_name.strip_suffix(".partial").unwrap_or(file_name);
@@ -145,10 +389,45 @@ fn delete_stray_recordings(
         .collect::<rusqlite::Result<HashSet<String>>>()?;
     stray.retain(|name| !saved.contains(name));
 
+    let mut left = 0;
     for name in &stray {
-        fs::remove_file(recordings_dir.join(name))?;
+        match fs::remove_file(recordings_dir.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                error!("Failed to delete recording {name}: {e}");
+                left += 1;
+            }
+            _ => {}
+        }
     }
-    Ok(stray.len())
+    match left {
+        0 => Ok(stray.len()),
+        _ => Err(anyhow!("{left} recordings could not be deleted")),
+    }
+}
+
+/// The dictations History no longer keeps. Transcribed files are only ever deleted
+/// explicitly, and don't count toward the limit.
+fn old_entries(
+    conn: &Connection,
+    period: RecordingRetentionPeriod,
+    limit: usize,
+    now: i64,
+) -> Result<Vec<(i64, String)>> {
+    let (written_before, skipped) = match (period, period.duration_secs()) {
+        (RecordingRetentionPeriod::PreserveLimit, _) => (i64::MAX, limit as i64),
+        (_, Some(kept_for)) => (now - kept_for, 0),
+        (_, None) => return Ok(Vec::new()),
+    };
+    Ok(conn
+        .prepare(
+            "SELECT id, file_name FROM transcription_history
+             WHERE saved = 0 AND source_name IS NULL AND timestamp < ?1
+             ORDER BY timestamp DESC LIMIT -1 OFFSET ?2",
+        )?
+        .query_map(params![written_before, skipped], |row| {
+            Ok((row.get("id")?, row.get("file_name")?))
+        })?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 /// Database migrations for transcription history.
@@ -194,6 +473,8 @@ pub struct HistoryStats {
     pub count: u32,
     /// The size of the recordings folder.
     pub bytes: f64,
+    /// Whether there is a damaged history that Delete all would delete.
+    pub has_damaged_copy: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Type, tauri_specta::Event)]
@@ -234,7 +515,14 @@ pub struct HistoryManager {
     recordings_dir: PathBuf,
     db_path: PathBuf,
     unsaved: Unsaved,
+    health: HistoryHealth,
+    /// Whether the last try to delete what is too old failed.
+    tidying_failed: AtomicBool,
 }
+
+/// How often what is too old for History is looked for. Short, because a timer
+/// stands still while the Mac sleeps.
+const TIDY_EVERY: Duration = Duration::from_secs(10 * 60);
 
 /// A transcription's language as its two columns.
 fn split_language(language: Option<LanguageDecision>) -> (Option<String>, Option<LanguageSource>) {
@@ -245,72 +533,45 @@ fn split_language(language: Option<LanguageDecision>) -> (Option<String>, Option
 }
 
 impl HistoryManager {
+    /// A history that can't be opened is no reason to fail: without it, Parrot still
+    /// dictates and updates itself.
     pub fn new(app_handle: &AppHandle) -> Result<Self> {
-        // Create recordings directory in app data dir
         let app_data_dir = crate::portable::app_data_dir(app_handle)?;
         let recordings_dir = app_data_dir.join("recordings");
         let db_path = app_data_dir.join("history.db");
-
-        // Ensure recordings directory exists
-        if !recordings_dir.exists() {
-            fs::create_dir_all(&recordings_dir)?;
-            debug!("Created recordings directory: {:?}", recordings_dir);
+        if let Err(e) = fs::create_dir_all(&recordings_dir) {
+            error!("The recordings folder can't be made: {e}");
         }
-
-        let manager = Self {
+        let health = open_or_replace(&db_path, &recordings_dir);
+        Ok(Self {
             app_handle: app_handle.clone(),
             recordings_dir,
             db_path,
             unsaved: Unsaved::default(),
-        };
-
-        // Initialize database and run migrations synchronously
-        manager.init_database()?;
-        manager.delete_stray_recordings();
-
-        Ok(manager)
+            health,
+            tidying_failed: AtomicBool::new(false),
+        })
     }
 
-    fn init_database(&self) -> Result<()> {
-        info!("Initializing database at {:?}", self.db_path);
-
-        let mut conn = open_database(&self.db_path)?;
-
-        // Handle migration from tauri-plugin-sql to rusqlite_migration
-        // tauri-plugin-sql used _sqlx_migrations table, rusqlite_migration uses user_version pragma
-        self.migrate_from_tauri_plugin_sql(&conn)?;
-
-        // Validate migrations in debug builds
-        #[cfg(debug_assertions)]
-        Migrations::new(MIGRATIONS.to_vec())
-            .validate()
-            .expect("Invalid migrations");
-
-        // Get current version before migration
-        let version_before: i32 =
-            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        debug!("Database version before migration: {}", version_before);
-
-        Self::apply_migrations(&mut conn)?;
-
-        // Get version after migration
-        let version_after: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-
-        if version_after > version_before {
-            info!(
-                "Database migrated from version {} to {}",
-                version_before, version_after
-            );
-        } else {
-            debug!("Database already at latest version {}", version_after);
+    /// Says what went wrong with the history, and from now on deletes what is too
+    /// old for it. Once, when Parrot has started.
+    pub fn watch(self: &Arc<Self>) {
+        let code = match self.health {
+            HistoryHealth::Fine => None,
+            HistoryHealth::Reset => Some(NoticeCode::HistoryReset),
+            HistoryHealth::Unavailable => Some(NoticeCode::HistoryUnavailable),
+        };
+        if let Some(code) = code {
+            notices::raise(&self.app_handle, Notice::new(code, NoticeSource::History));
         }
-
-        // History works without it, and the next start tries again.
-        if let Err(e) = rewrite_once(&conn) {
-            warn!("Failed to rewrite the history: {e}");
+        if self.health == HistoryHealth::Unavailable {
+            return;
         }
-
-        Ok(())
+        let history = Arc::clone(self);
+        std::thread::spawn(move || loop {
+            history.tidy();
+            std::thread::sleep(TIDY_EVERY);
+        });
     }
 
     /// Bring the schema up to date. A newer Handy's database opens as is:
@@ -352,7 +613,7 @@ impl HistoryManager {
     /// tauri-plugin-sql used a _sqlx_migrations table, while rusqlite_migration uses
     /// SQLite's user_version pragma. This function checks if the old system was in use
     /// and sets the user_version accordingly so migrations don't re-run.
-    fn migrate_from_tauri_plugin_sql(&self, conn: &Connection) -> Result<()> {
+    fn migrate_from_tauri_plugin_sql(conn: &Connection) -> Result<()> {
         // Check if the old _sqlx_migrations table exists
         let has_sqlx_migrations: bool = conn
             .query_row(
@@ -434,15 +695,13 @@ impl HistoryManager {
         NewRecording::new(&self.recordings_dir, file_name, &self.unsaved)
     }
 
-    fn delete_stray_recordings(&self) {
-        let deleted = self
-            .get_connection()
-            .and_then(|conn| delete_stray_recordings(&conn, &self.recordings_dir, &self.unsaved));
-        match deleted {
-            Ok(0) => {}
-            Ok(count) => info!("Deleted {count} recordings that History doesn't have"),
-            Err(e) => warn!("Failed to look for recordings that History doesn't have: {e}"),
+    fn delete_stray_recordings(&self) -> Result<()> {
+        let conn = self.get_connection()?;
+        let deleted = delete_stray_recordings(&conn, &self.recordings_dir, &self.unsaved)?;
+        if deleted > 0 {
+            info!("Deleted {deleted} recordings that History doesn't have");
         }
+        Ok(())
     }
 
     pub fn recordings_dir(&self) -> &std::path::Path {
@@ -476,17 +735,14 @@ impl HistoryManager {
             language_source,
         })?;
 
-        // The entry is saved all the same.
-        if let Err(e) = self.cleanup_old_entries() {
-            error!("Failed to delete old history entries: {e}");
-        }
+        self.tidy();
 
         Ok(entry)
     }
 
     /// Insert `entry`, filling in its id and title, and announce it.
     fn insert_entry(&self, mut entry: HistoryEntry) -> Result<HistoryEntry> {
-        entry.title = self.format_timestamp_title(entry.timestamp);
+        entry.title = title_of(entry.timestamp);
 
         let conn = self.get_connection()?;
         conn.execute(
@@ -534,26 +790,70 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    pub fn cleanup_old_entries(&self) -> Result<()> {
-        let retention_period = crate::settings::get_recording_retention_period(&self.app_handle);
+    /// Deletes what the user doesn't want kept any longer, and says so if it can't.
+    pub fn tidy(&self) {
+        if self.health == HistoryHealth::Unavailable {
+            return;
+        }
+        let source = NoticeSource::HistoryCleanup;
+        // Each of them, even if another one fails.
+        let failed: Vec<_> = [self.delete_stray_recordings(), self.delete_what_is_old()]
+            .into_iter()
+            .filter_map(Result::err)
+            .collect();
+        let failed_before = self
+            .tidying_failed
+            .swap(!failed.is_empty(), Ordering::SeqCst);
+        if failed.is_empty() {
+            notices::clear(&self.app_handle, source);
+            return;
+        }
+        for e in &failed {
+            error!("Failed to delete what is too old for History: {e}");
+        }
+        // Once, not at every new try.
+        if !failed_before {
+            notices::raise(
+                &self.app_handle,
+                Notice::new(NoticeCode::HistoryNotDeleted, source),
+            );
+        }
+    }
 
-        let result = match retention_period {
-            crate::settings::RecordingRetentionPeriod::Never => {
-                // Don't delete anything
-                Ok(())
-            }
-            crate::settings::RecordingRetentionPeriod::PreserveLimit => {
-                // Use the old count-based logic with history_limit
-                let limit = crate::settings::get_history_limit(&self.app_handle);
-                self.cleanup_by_count(limit)
-            }
-            _ => {
-                // Use time-based logic
-                self.cleanup_by_time(retention_period)
-            }
-        };
-        crate::tray::update_tray_menu(&self.app_handle);
-        result
+    /// Says whether a dictation got into the history.
+    pub fn report_saved(&self, saved: bool) {
+        let source = NoticeSource::HistoryEntry;
+        if saved {
+            notices::clear(&self.app_handle, source);
+        } else if self.health != HistoryHealth::Unavailable {
+            notices::raise(
+                &self.app_handle,
+                Notice::new(NoticeCode::HistoryNotSaved, source),
+            );
+        }
+    }
+
+    fn delete_what_is_old(&self) -> Result<()> {
+        let settings = crate::settings::get_settings(&self.app_handle);
+        let period = settings.recording_retention_period;
+        let conn = self.get_connection()?;
+        let now = Utc::now().timestamp();
+        let old = old_entries(&conn, period, settings.history_limit, now)?;
+        let deleted = self.delete_entries_and_files(&old)?.len();
+        if deleted > 0 {
+            debug!("Deleted {deleted} old history entries");
+            crate::tray::update_tray_menu(&self.app_handle);
+        }
+        if let Some(seconds) = period.duration_secs() {
+            let kept_for = Duration::from_secs(seconds.max(0) as u64);
+            delete_damaged_copies(&self.db_path, |at| {
+                at.elapsed().is_ok_and(|age| age > kept_for)
+            })?;
+        }
+        match old.len() - deleted {
+            0 => Ok(()),
+            left => Err(anyhow!("{left} entries could not be deleted")),
+        }
     }
 
     /// The newest texts with something in them, for the tray menu: the AI's
@@ -603,6 +903,7 @@ impl HistoryManager {
         Ok(HistoryStats {
             count: count.max(0) as u32,
             bytes: bytes as f64,
+            has_damaged_copy: damaged_copies(&self.db_path).is_ok_and(|all| !all.is_empty()),
         })
     }
 
@@ -637,76 +938,6 @@ impl HistoryManager {
             })
             .map(|(id, _)| *id)
             .collect())
-    }
-
-    fn cleanup_by_count(&self, limit: usize) -> Result<()> {
-        let conn = self.get_connection()?;
-
-        // Unsaved dictations, newest first. Transcribed files are only ever
-        // deleted explicitly, and don't count toward the limit.
-        let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND source_name IS NULL ORDER BY timestamp DESC"
-        )?;
-
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
-        })?;
-
-        let mut entries: Vec<(i64, String)> = Vec::new();
-        for row in rows {
-            entries.push(row?);
-        }
-
-        if entries.len() > limit {
-            let entries_to_delete = &entries[limit..];
-            let deleted_count = self.delete_entries_and_files(entries_to_delete)?.len();
-
-            if deleted_count > 0 {
-                debug!("Cleaned up {} old history entries by count", deleted_count);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn cleanup_by_time(
-        &self,
-        retention_period: crate::settings::RecordingRetentionPeriod,
-    ) -> Result<()> {
-        let conn = self.get_connection()?;
-
-        // Calculate cutoff timestamp (current time minus retention period)
-        let now = Utc::now().timestamp();
-        let Some(kept_for) = retention_period.duration_secs() else {
-            return Ok(());
-        };
-        let cutoff_timestamp = now - kept_for;
-
-        // Unsaved dictations older than the cutoff; transcribed files are only
-        // ever deleted explicitly.
-        let mut stmt = conn.prepare(
-            "SELECT id, file_name FROM transcription_history WHERE saved = 0 AND source_name IS NULL AND timestamp < ?1",
-        )?;
-
-        let rows = stmt.query_map(params![cutoff_timestamp], |row| {
-            Ok((row.get::<_, i64>("id")?, row.get::<_, String>("file_name")?))
-        })?;
-
-        let mut entries_to_delete: Vec<(i64, String)> = Vec::new();
-        for row in rows {
-            entries_to_delete.push(row?);
-        }
-
-        let deleted_count = self.delete_entries_and_files(&entries_to_delete)?.len();
-
-        if deleted_count > 0 {
-            debug!(
-                "Cleaned up {} old history entries based on retention period",
-                deleted_count
-            );
-        }
-
-        Ok(())
     }
 
     pub async fn get_history_entries(
@@ -836,21 +1067,13 @@ impl HistoryManager {
             }
         }
         debug!("Deleted {} of {} entries", deleted.len(), entries.len());
-        self.delete_stray_recordings();
+        // Both, even if the first one fails.
+        let strays = self.delete_stray_recordings();
+        let damaged = delete_damaged_copies(&self.db_path, |_| true);
         crate::tray::update_tray_menu(&self.app_handle);
         match entries.len() - deleted.len() {
-            0 => Ok(()),
+            0 => strays.and(damaged),
             left => Err(anyhow!("{left} entries could not be deleted")),
-        }
-    }
-
-    fn format_timestamp_title(&self, timestamp: i64) -> String {
-        if let Some(utc_datetime) = DateTime::from_timestamp(timestamp, 0) {
-            // Convert UTC to local timezone
-            let local_datetime = utc_datetime.with_timezone(&Local);
-            local_datetime.format("%B %e, %Y - %l:%M%p").to_string()
-        } else {
-            format!("Recording {}", timestamp)
         }
     }
 }
@@ -1003,6 +1226,176 @@ mod tests {
             assert!(folder.path().join(name).exists(), "{name}");
         }
         recording.keep();
+    }
+
+    /// The app's folder, with these recordings in it.
+    struct Data {
+        folder: tempfile::TempDir,
+    }
+
+    impl Data {
+        fn with(recordings: &[&str]) -> Self {
+            let data = Self {
+                folder: tempfile::tempdir().unwrap(),
+            };
+            fs::create_dir(data.recordings()).unwrap();
+            for name in recordings {
+                fs::write(data.recordings().join(name), "voice").unwrap();
+            }
+            data
+        }
+
+        fn recordings(&self) -> PathBuf {
+            self.folder.path().join("recordings")
+        }
+
+        fn db(&self) -> PathBuf {
+            self.folder.path().join("history.db")
+        }
+
+        fn open(&self) -> HistoryHealth {
+            open_or_replace(&self.db(), &self.recordings())
+        }
+
+        /// What History shows: the recording, its time and its text.
+        fn entries(&self) -> Vec<(String, i64, String)> {
+            let conn = open_database(&self.db()).unwrap();
+            let mut entries = conn
+                .prepare(
+                    "SELECT file_name, timestamp, transcription_text
+                     FROM transcription_history ORDER BY id",
+                )
+                .unwrap();
+            let entries = entries.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+            entries.unwrap().map(Result::unwrap).collect()
+        }
+
+        fn strays(&self) -> usize {
+            let conn = open_database(&self.db()).unwrap();
+            delete_stray_recordings(&conn, &self.recordings(), &Unsaved::default()).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_damaged_history_is_set_aside_and_its_recordings_stay() {
+        let mut random = crate::random_test_data::Random::new();
+        let good = {
+            let data = Data::with(&[]);
+            assert_eq!(data.open(), HistoryHealth::Fine);
+            let conn = open_database(&data.db()).unwrap();
+            for n in 0..200 {
+                insert_entry(&conn, n, SECRET, None);
+            }
+            drop(conn);
+            fs::read(data.db()).unwrap()
+        };
+        // Cut in the middle, with pages of something else, and not a database at all.
+        let mut overwritten = good.clone();
+        let middle = good.len() / 2;
+        overwritten[4096..middle].fill(0xa5);
+        let damaged: [&[u8]; 3] = [&good[..middle], &overwritten, b"not a database, but text"];
+        for bytes in damaged {
+            let data = Data::with(&["handy-1700000000000.wav", "handy-1800000000000.wav"]);
+            fs::write(data.db(), bytes).unwrap();
+            assert_eq!(data.open(), HistoryHealth::Reset);
+
+            let aside = data.folder.path().join("history.damaged-1.db");
+            assert_eq!(fs::read(&aside).unwrap(), bytes);
+            let text = String::new;
+            assert_eq!(
+                data.entries(),
+                [
+                    ("handy-1700000000000.wav".to_string(), 1_700_000_000, text()),
+                    ("handy-1800000000000.wav".to_string(), 1_800_000_000, text()),
+                ]
+            );
+            assert_eq!(data.strays(), 0);
+            // It's an ordinary history from now on.
+            assert_eq!(data.open(), HistoryHealth::Fine);
+            assert_eq!(data.entries().len(), 2);
+        }
+        // Whatever else is wrong with it, it must not stop the start.
+        for _ in 0..50 {
+            let data = Data::with(&["handy-1700000000000.wav"]);
+            fs::write(data.db(), random.damage(&good)).unwrap();
+            assert_ne!(data.open(), HistoryHealth::Unavailable, "{random:?}");
+        }
+    }
+
+    #[test]
+    fn a_lost_history_takes_its_recordings_in() {
+        let data = Data::with(&["handy-1700000000000.wav", "notes.txt"]);
+        fs::write(data.db(), "").unwrap();
+        assert_eq!(data.open(), HistoryHealth::Reset);
+        assert_eq!(data.entries().len(), 1);
+
+        // Nothing is lost where there was nothing.
+        let first_start = Data::with(&[]);
+        assert_eq!(first_start.open(), HistoryHealth::Fine);
+        assert_eq!(first_start.open(), HistoryHealth::Fine);
+        // A recording without an entry is a stray once there is a history.
+        fs::write(first_start.recordings().join("handy-1.wav"), "voice").unwrap();
+        assert_eq!(first_start.open(), HistoryHealth::Fine);
+        assert_eq!(first_start.strays(), 1);
+    }
+
+    #[test]
+    fn a_history_that_cannot_be_opened_now_is_left_alone() {
+        let data = Data::with(&[]);
+        assert_eq!(data.open(), HistoryHealth::Fine);
+        insert_entry(&open_database(&data.db()).unwrap(), 1, "kept", None);
+        let other = open_database(&data.db()).unwrap();
+        other.busy_timeout(Duration::ZERO).unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let was = open_database(&data.db()).unwrap();
+        was.busy_timeout(Duration::ZERO).unwrap();
+        let busy = was
+            .query_row("SELECT 1 FROM transcription_history", [], |_| Ok(()))
+            .unwrap_err();
+        assert!(!is_damage(&busy.into()));
+        other.execute_batch("ROLLBACK").unwrap();
+
+        // A folder in its place can't be opened either, and isn't a history.
+        let blocked = Data::with(&["handy-1.wav"]);
+        fs::create_dir(blocked.db()).unwrap();
+        assert_eq!(blocked.open(), HistoryHealth::Unavailable);
+        assert!(blocked.db().is_dir() && blocked.recordings().join("handy-1.wav").exists());
+        assert_eq!(data.entries().len(), 1);
+    }
+
+    #[test]
+    fn set_aside_histories_never_replace_each_other_and_can_be_deleted() {
+        let data = Data::with(&[]);
+        for n in 1..=2 {
+            fs::write(data.db(), format!("damaged {n}")).unwrap();
+            fs::write(with_suffix(&data.db(), "-wal"), "its log").unwrap();
+            let aside = set_aside(&data.db()).unwrap();
+            assert_eq!(fs::read_to_string(&aside).unwrap(), format!("damaged {n}"));
+            assert!(with_suffix(&aside, "-wal").exists());
+        }
+        fs::write(data.db(), "the history").unwrap();
+        delete_damaged_copies(&data.db(), |_| false).unwrap();
+        assert_eq!(damaged_copies(&data.db()).unwrap().len(), 4);
+        delete_damaged_copies(&data.db(), |_| true).unwrap();
+        assert!(damaged_copies(&data.db()).unwrap().is_empty());
+        assert!(data.db().exists());
+    }
+
+    #[test]
+    fn what_is_old_goes_without_a_new_dictation() {
+        use RecordingRetentionPeriod::*;
+        const DAY: i64 = 24 * 60 * 60;
+        let conn = setup_conn();
+        let now = 100 * DAY;
+        for days_ago in [0, 2, 40] {
+            insert_entry(&conn, now - days_ago * DAY, "text", None);
+        }
+        let old = |period, limit| old_entries(&conn, period, limit, now).unwrap().len();
+        assert_eq!(old(Day1, 1000), 2);
+        assert_eq!(old(Month1, 0), 1);
+        assert_eq!(old(Never, 0), 0);
+        assert_eq!(old(PreserveLimit, 1), 2);
+        assert_eq!(old(PreserveLimit, 1000), 0);
     }
 
     #[test]

@@ -809,8 +809,10 @@ impl ModelManager {
             .map_err(|e| anyhow::anyhow!("Failed to get app data dir: {}", e))?
             .join("models");
 
-        if !models_dir.exists() {
-            fs::create_dir_all(&models_dir)?;
+        // None of this may keep Parrot from starting: it still has to say what is
+        // wrong, and to update itself. A download makes the folder again.
+        if let Err(e) = fs::create_dir_all(&models_dir) {
+            warn!("The models folder can't be made: {e}");
         }
 
         let mut available_models = HashMap::new();
@@ -1008,14 +1010,20 @@ impl ModelManager {
         };
 
         // Migrate any bundled models to user directory
-        manager.migrate_bundled_models()?;
+        if let Err(e) = manager.migrate_bundled_models() {
+            warn!("Failed to take over bundled models: {e}");
+        }
 
         // Check which models are already downloaded
         Self::delete_unverified(&hf_caches(), &manager.models_dir);
-        manager.update_download_status()?;
+        if let Err(e) = manager.update_download_status() {
+            warn!("Failed to look for downloaded models: {e}");
+        }
 
         // Auto-select a model if none is currently selected
-        manager.auto_select_model_if_needed()?;
+        if let Err(e) = manager.auto_select_model_if_needed() {
+            warn!("Failed to select a model: {e}");
+        }
 
         Ok(manager)
     }

@@ -599,7 +599,7 @@ fn default_model() -> String {
     "".to_string()
 }
 
-const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 7;
+const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 8;
 
 /// The languages Parrot hears, always both at once. There is no picker.
 const DICTATION_LANGUAGES: [&str; 2] = ["ru", "en"];
@@ -1205,6 +1205,11 @@ pub fn report_problems(app: &AppHandle) {
     }
 }
 
+/// Whether this start found the settings damaged.
+pub fn were_reset(app: &AppHandle) -> bool {
+    file(app).was_set_aside()
+}
+
 /// What the user may have turned off, and what must not come back on by itself when
 /// nobody knows.
 const OFF_IF_UNKNOWN: [&str; 3] = ["auto_update", "keep_recordings", "autostart_enabled"];
@@ -1478,6 +1483,16 @@ fn apply_settings_migrations(
         updated = true;
     }
 
+    if stored_schema_version < 8 {
+        // One failed start used to switch to the fallback for good, and the window has
+        // no way back.
+        if settings.keyboard_implementation == KeyboardImplementation::Tauri {
+            settings.keyboard_implementation = KeyboardImplementation::default();
+        }
+        settings.settings_schema_version = CURRENT_SETTINGS_SCHEMA_VERSION;
+        updated = true;
+    }
+
     // The generic GPU choice was removed in favor of Auto or an exact device.
     // Normalize settings created by builds that exposed that short-lived option.
     if settings.transcribe_accelerator == TranscribeAcceleratorSetting::Gpu
@@ -1625,16 +1640,6 @@ pub fn get_stored_binding(settings: &AppSettings, id: &str) -> Result<ShortcutBi
         .get(id)
         .cloned()
         .ok_or_else(|| format!("Binding with id '{}' not found", id))
-}
-
-pub fn get_history_limit(app: &AppHandle) -> usize {
-    let settings = get_settings(app);
-    settings.history_limit
-}
-
-pub fn get_recording_retention_period(app: &AppHandle) -> RecordingRetentionPeriod {
-    let settings = get_settings(app);
-    settings.recording_retention_period
 }
 
 #[cfg(test)]
@@ -2136,6 +2141,28 @@ mod tests {
         assert_eq!(
             settings.settings_schema_version,
             CURRENT_SETTINGS_SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn a_fallback_that_was_saved_is_taken_back_once() {
+        let raw = serde_json::json!({
+            "settings_schema_version": 7,
+            "keyboard_implementation": "tauri"
+        });
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert!(apply_settings_migrations(&mut settings, &raw));
+        assert_eq!(
+            settings.keyboard_implementation,
+            KeyboardImplementation::default()
+        );
+
+        let raw = serde_json::json!({ "keyboard_implementation": "none" });
+        let mut settings: AppSettings = serde_json::from_value(raw.clone()).unwrap();
+        apply_settings_migrations(&mut settings, &raw);
+        assert_eq!(
+            settings.keyboard_implementation,
+            KeyboardImplementation::None
         );
     }
 

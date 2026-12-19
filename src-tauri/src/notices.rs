@@ -39,6 +39,14 @@ pub enum NoticeSource {
     Settings,
     /// The settings can't be written.
     Saving,
+    /// The history was lost, or can't be opened.
+    History,
+    /// A dictation didn't get into the history.
+    HistoryEntry,
+    /// Something couldn't be deleted from the history when its time was up.
+    HistoryCleanup,
+    /// The Keychain didn't take over an older key.
+    AiKey,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -59,6 +67,11 @@ pub enum NoticeCode {
     UpdateFailed,
     SettingsReset,
     SettingsNotSaved,
+    HistoryReset,
+    HistoryUnavailable,
+    HistoryNotSaved,
+    HistoryNotDeleted,
+    AiKeyNotInKeychain,
 }
 
 impl NoticeCode {
@@ -74,11 +87,16 @@ impl NoticeCode {
             | Self::ModelLoadFailed
             | Self::NoModelSelected
             | Self::UpdateFailed
-            | Self::SettingsNotSaved => NoticeLevel::Error,
+            | Self::SettingsNotSaved
+            | Self::HistoryUnavailable
+            | Self::HistoryNotDeleted => NoticeLevel::Error,
             Self::PostProcessFailed
             | Self::AiKeyRejected
             | Self::AiOffline
-            | Self::SettingsReset => NoticeLevel::Warning,
+            | Self::SettingsReset
+            | Self::HistoryReset
+            | Self::HistoryNotSaved
+            | Self::AiKeyNotInKeychain => NoticeLevel::Warning,
         }
     }
 
@@ -100,6 +118,11 @@ impl NoticeCode {
             Self::UpdateFailed => &strings.update_failed_title,
             Self::SettingsReset => &strings.settings_reset_title,
             Self::SettingsNotSaved => &strings.settings_not_saved_title,
+            Self::HistoryReset => &strings.history_reset_title,
+            Self::HistoryUnavailable => &strings.history_unavailable_title,
+            Self::HistoryNotSaved => &strings.history_not_saved_title,
+            Self::HistoryNotDeleted => &strings.history_not_deleted_title,
+            Self::AiKeyNotInKeychain => &strings.ai_key_not_in_keychain_title,
         }
     }
 }

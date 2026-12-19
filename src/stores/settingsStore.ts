@@ -12,7 +12,31 @@ import type {
   LanguageDetectionMode,
 } from "@/bindings";
 import { commands } from "@/bindings";
+import i18n from "@/i18n";
 import { notify } from "@/stores/noticeStore";
+
+/** Says why a setting is back to what it was. */
+const reportFailure = (key: string, error: unknown) => {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (key === "autostart_enabled")
+    notify({
+      title: i18n.t(
+        reason === "needs-approval"
+          ? "app.launchNeedsApproval"
+          : "app.launchFailed",
+      ),
+    });
+  else notify({ title: i18n.t("app.settingFailed"), detail: reason });
+};
+
+/** A command that failed doesn't throw by itself. */
+const check = (result: unknown) => {
+  const { status, error } = (result ?? {}) as {
+    status?: string;
+    error?: unknown;
+  };
+  if (status === "error") throw new Error(String(error));
+};
 
 interface SettingsStore {
   settings: Settings | null;
@@ -119,14 +143,8 @@ const settingUpdaters: {
         ? "default"
         : (value as string),
     ),
-  selected_channel: async (value) => {
-    const result = await commands.setSelectedChannel(
-      (value as number | null | undefined) ?? null,
-    );
-    if (result.status === "error") {
-      throw new Error(result.error);
-    }
-  },
+  selected_channel: (value) =>
+    commands.setSelectedChannel((value as number | null | undefined) ?? null),
   clamshell_microphone: (value) =>
     commands.setClamshellMicrophone(
       (value as string) === "Default" ? "default" : (value as string),
@@ -177,28 +195,12 @@ const settingUpdaters: {
     commands.changeExperimentalEnabledSetting(value as boolean),
   lazy_stream_close: (value) =>
     commands.changeLazyStreamCloseSetting(value as boolean),
-  airpods_mode: async (value) => {
-    const result = await commands.changeAirpodsModeSetting(value as boolean);
-    if (result.status === "error") {
-      // Rejected changes (e.g. mid-recording) roll the toggle back via the
-      // throw below; the notice tells the user why.
-      notify({ title: result.error });
-      throw new Error(result.error);
-    }
-  },
+  airpods_mode: (value) => commands.changeAirpodsModeSetting(value as boolean),
   overlay_style: (value) => commands.changeOverlayStyleSetting(value as string),
   vad_enabled: (value) => commands.changeVadEnabledSetting(value as boolean),
   long_form_chunking: (value) =>
     commands.changeLongFormChunkingSetting(value as boolean),
-  vad_backend: async (value) => {
-    const result = await commands.changeVadBackendSetting(value as VadBackend);
-    if (result.status === "error") {
-      // Rejected switches (e.g. mid-recording) roll the dropdown back via the
-      // throw below; the notice tells the user why.
-      notify({ title: result.error });
-      throw new Error(result.error);
-    }
-  },
+  vad_backend: (value) => commands.changeVadBackendSetting(value as VadBackend),
   filler_word_removal_enabled: (value) =>
     commands.changeFillerWordRemovalEnabledSetting(value as boolean),
   chinese_script: (value) =>
@@ -350,15 +352,20 @@ export const useSettingsStore = create<SettingsStore>()(
 
         const updater = settingUpdaters[key];
         if (updater) {
-          await updater(value);
+          check(await updater(value));
         } else if (key !== "bindings" && key !== "selected_model") {
           console.warn(`No handler for setting: ${String(key)}`);
         }
       } catch (error) {
         console.error(`Failed to update setting ${String(key)}:`, error);
-        if (settings) {
-          set({ settings: { ...settings, [key]: originalValue } });
-        }
+        set((state) => ({
+          settings: state.settings
+            ? { ...state.settings, [key]: originalValue }
+            : null,
+        }));
+        reportFailure(updateKey, error);
+        // What really holds now, such as what macOS made of Auto-launch.
+        await get().refreshSettings();
       } finally {
         setUpdating(updateKey, false);
       }
@@ -415,7 +422,7 @@ export const useSettingsStore = create<SettingsStore>()(
         console.error(`Failed to update binding ${id}:`, error);
 
         // Rollback on error
-        if (originalBinding && get().settings) {
+        if (originalBinding !== undefined && get().settings) {
           set((state) => ({
             settings: state.settings
               ? {
@@ -481,10 +488,11 @@ export const useSettingsStore = create<SettingsStore>()(
       setPostProcessModelOptions(providerId, []);
 
       try {
-        await commands.setPostProcessProvider(providerId);
+        check(await commands.setPostProcessProvider(providerId));
         await refreshSettings();
       } catch (error) {
         console.error("Failed to set post-process provider:", error);
+        reportFailure(updateKey, error);
         if (previousId !== null) {
           set((state) => ({
             settings: state.settings
@@ -510,11 +518,17 @@ export const useSettingsStore = create<SettingsStore>()(
 
       try {
         if (settingType === "base_url") {
-          await commands.changePostProcessBaseUrlSetting(providerId, value);
+          check(
+            await commands.changePostProcessBaseUrlSetting(providerId, value),
+          );
         } else if (settingType === "api_key") {
-          await commands.changePostProcessApiKeySetting(providerId, value);
+          check(
+            await commands.changePostProcessApiKeySetting(providerId, value),
+          );
         } else if (settingType === "model") {
-          await commands.changePostProcessModelSetting(providerId, value);
+          check(
+            await commands.changePostProcessModelSetting(providerId, value),
+          );
         }
         await refreshSettings();
       } catch (error) {
@@ -522,6 +536,7 @@ export const useSettingsStore = create<SettingsStore>()(
           `Failed to update post-process ${settingType.replace("_", " ")}:`,
           error,
         );
+        reportFailure(updateKey, error);
       } finally {
         setUpdating(updateKey, false);
       }
@@ -699,6 +714,9 @@ export const useSettingsStore = create<SettingsStore>()(
         checkCustomSounds(),
         loadUpdateChecksLocked(),
       ]);
+
+      // The user may come back from System Settings, where Auto-launch can change.
+      window.addEventListener("focus", () => void get().refreshSettings());
 
       // Re-fetch settings when the backend changes them (e.g. language
       // reset during model switch). The backend is the source of truth.

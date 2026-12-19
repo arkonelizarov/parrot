@@ -49,6 +49,7 @@
     "allow-is-just-renamed",
     "allow-finish-rename",
     "allow-set-ai-key",
+    "allow-has-unused-ai-key",
     "allow-get-ai-prompt",
     "allow-set-ai-prompt",
     "allow-change-post-process-enabled-setting",

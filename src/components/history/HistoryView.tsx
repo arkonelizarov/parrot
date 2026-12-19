@@ -113,11 +113,52 @@ const Recordings: React.FC = () => {
 const textButton =
   "cursor-pointer rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
+/** Asks before something is gone for good. */
+const ConfirmDelete: React.FC<{
+  question: string;
+  onNo: () => void;
+  onYes: () => void;
+}> = ({ question, onNo, onYes }) => {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alertdialog"
+      aria-label={question}
+      className="flex flex-1 items-center justify-between gap-4"
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") onNo();
+      }}
+    >
+      <span className="text-[13px]">{question}</span>
+      <span className="flex shrink-0 gap-4">
+        <button
+          type="button"
+          autoFocus
+          onClick={onNo}
+          className={`${textButton} text-ink-2 hover:text-text`}
+        >
+          {t("app.history.deleteAllNo")}
+        </button>
+        <button
+          type="button"
+          onClick={onYes}
+          className={`${textButton} text-error hover:underline`}
+        >
+          {t("app.history.deleteAllYes")}
+        </button>
+      </span>
+    </div>
+  );
+};
+
 /** What History keeps, where the recordings are, and deleting them all. */
-const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
-  count,
-  onDeleteAll,
-}) => {
+const Header: React.FC<{
+  count: number | null;
+  /** Whether a damaged history is left to delete, even with nothing listed. */
+  damaged: boolean;
+  onDeleteAll: () => void;
+}> = ({ count, damaged, onDeleteAll }) => {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
 
@@ -127,32 +168,18 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
       <Recordings />
       <div className="flex min-h-[40px] items-center justify-between gap-4 px-[14px] py-[6px]">
         {asking ? (
-          <>
-            <span className="text-[13px]">
-              {count === null
+          <ConfirmDelete
+            question={
+              count === null
                 ? t("app.history.deleteAllConfirmUnknown")
-                : t("app.history.deleteAllConfirm", { n: count })}
-            </span>
-            <span className="flex gap-4">
-              <button
-                type="button"
-                onClick={() => setAsking(false)}
-                className={`${textButton} text-ink-2 hover:text-text`}
-              >
-                {t("app.history.deleteAllNo")}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAsking(false);
-                  onDeleteAll();
-                }}
-                className={`${textButton} text-error hover:underline`}
-              >
-                {t("app.history.deleteAllYes")}
-              </button>
-            </span>
-          </>
+                : t("app.history.deleteAllConfirm", { n: count })
+            }
+            onNo={() => setAsking(false)}
+            onYes={() => {
+              setAsking(false);
+              onDeleteAll();
+            }}
+          />
         ) : (
           <>
             <button
@@ -163,7 +190,7 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
               <Folder size={14} />
               {t("app.history.showInFinder")}
             </button>
-            {count !== 0 && (
+            {(count !== 0 || damaged) && (
               <button
                 type="button"
                 onClick={() => setAsking(true)}
@@ -195,6 +222,7 @@ const Entry: React.FC<{
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const [asking, setAsking] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
   // What was typed: the AI's version, if it made one.
   const text = (entry.post_processed_text || entry.transcription_text).trim();
@@ -260,7 +288,7 @@ const Entry: React.FC<{
                 },
               ]
             : []),
-          { text: t("app.history.delete"), action: onDelete },
+          { text: t("app.history.delete"), action: () => setAsking(true) },
         ],
       });
       await lastMenu.popup();
@@ -279,7 +307,7 @@ const Entry: React.FC<{
       onKeyDown={(event) => {
         if (event.key !== "Backspace" && event.key !== "Delete") return;
         event.preventDefault();
-        onDelete();
+        setAsking(true);
       }}
     >
       <div className="flex items-center justify-between">
@@ -324,6 +352,18 @@ const Entry: React.FC<{
           {t(expanded ? "app.history.less" : "app.history.more")}
         </button>
       )}
+      {asking && (
+        <div className="mt-[8px] flex">
+          <ConfirmDelete
+            question={t("app.history.deleteConfirm")}
+            onNo={() => setAsking(false)}
+            onYes={() => {
+              setAsking(false);
+              onDelete();
+            }}
+          />
+        </div>
+      )}
     </li>
   );
 };
@@ -334,6 +374,7 @@ export const HistoryView: React.FC = () => {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [damaged, setDamaged] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const lastId = entries?.[entries.length - 1]?.id;
 
@@ -357,10 +398,24 @@ export const HistoryView: React.FC = () => {
     }
   }, []);
 
+  const look = useCallback(
+    () =>
+      void commands
+        .getHistoryStats()
+        .then((r) => r.status === "ok" && setDamaged(r.data.has_damaged_copy))
+        .catch((error) => console.warn("Failed to read history stats:", error)),
+    [],
+  );
+
   useEffect(() => {
     void load(null);
+    look();
     const unlisten = events.historyUpdatePayload.listen(({ payload }) => {
-      // Deletions are applied here already.
+      // Those made here are applied already; what got too old goes by itself.
+      if (payload.action === "deleted")
+        setEntries(
+          (prev) => prev && prev.filter((entry) => entry.id !== payload.id),
+        );
       if (payload.action !== "added" && payload.action !== "updated") return;
       const { entry } = payload;
       setEntries((prev) => {
@@ -375,7 +430,7 @@ export const HistoryView: React.FC = () => {
     return () => {
       void unlisten.then((off) => off());
     };
-  }, [load]);
+  }, [load, look]);
 
   // The next page, when the end of the list comes into view.
   useEffect(() => {
@@ -434,6 +489,7 @@ export const HistoryView: React.FC = () => {
       notify({ title: t("app.history.deleteAllError") });
       void load(null);
     }
+    look();
   };
 
   const remove = async (id: number) => {
@@ -453,6 +509,7 @@ export const HistoryView: React.FC = () => {
   const header = (
     <Header
       count={hasMore || failed ? null : entries.length}
+      damaged={damaged}
       onDeleteAll={() => void removeAll()}
     />
   );

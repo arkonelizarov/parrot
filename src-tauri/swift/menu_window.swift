@@ -18,6 +18,8 @@ private struct MenuState: Decodable, Equatable {
     var update: String?
     var recent: [Recent] = []
     var autoLaunch = false
+    /// Why a click on Auto-launch did nothing.
+    var launchNote: String?
     var autoUpdate = false
     /// Every text that doesn't depend on the state, by name.
     var strings: [String: String] = [:]
@@ -85,6 +87,9 @@ private struct MenuView: View {
                 Text(model.text("empty")).font(.callout).foregroundStyle(.secondary)
             } else {
                 rows
+            }
+            if let note = state.launchNote {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             footer
         }

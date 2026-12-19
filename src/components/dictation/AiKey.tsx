@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "@/bindings";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +25,18 @@ export const AiKey: React.FC = () => {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Such as one that couldn't be deleted.
+  const [unused, setUnused] = useState(false);
+  const enabled = getSetting("post_process_enabled") ?? false;
+
+  useEffect(() => {
+    if (enabled || checking) return;
+    commands
+      .hasUnusedAiKey()
+      .then(setUnused)
+      .catch((e) => console.warn("Failed to look for a key:", e));
+  }, [enabled, checking]);
+
   const save = async (value: string) => {
     setChecking(true);
     setError(null);
@@ -36,7 +48,7 @@ export const AiKey: React.FC = () => {
   };
 
   const providerId = getSetting("post_process_provider_id") ?? "";
-  if (getSetting("post_process_enabled")) {
+  if (enabled) {
     const provider = getSetting("post_process_providers")?.find(
       (p) => p.id === providerId,
     );
@@ -104,6 +116,19 @@ export const AiKey: React.FC = () => {
       >
         {t(error ?? "app.ai.note")}
       </p>
+      {unused && (
+        <div className="mt-[8px] flex items-center justify-between gap-4 text-xs text-ink-2">
+          <span>{t("app.ai.unused")}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={checking}
+            onClick={() => void save("")}
+          >
+            {t("app.ai.remove")}
+          </Button>
+        </div>
+      )}
     </form>
   );
 };

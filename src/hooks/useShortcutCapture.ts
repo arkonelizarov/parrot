@@ -13,6 +13,17 @@ import {
   type OSType,
 } from "@/lib/utils/keyboard";
 
+/** What each shortcut is called in the window. */
+const NAMES: Record<string, string> = {
+  transcribe: "app.shortcut.plain",
+  transcribe_with_post_process: "app.shortcut.clean",
+  transcribe_to_english: "app.shortcut.english",
+  cancel: "app.shortcut.cancel",
+};
+
+const isDelete = (binding: string) =>
+  ["delete", "backspace", "forwarddelete"].includes(binding.toLowerCase());
+
 interface HandyKeysEvent {
   modifiers: string[];
   key: string | null;
@@ -23,7 +34,8 @@ interface HandyKeysEvent {
 /**
  * Records a new binding via handy-keys events, or this window's key events
  * with all bindings suspended. `inert` records without saving;
- * `escapeCancels` makes Escape exit instead of recording.
+ * `escapeCancels` makes Escape exit instead of recording, `deleteClears` makes
+ * Delete turn the shortcut off.
  */
 export const useShortcutCapture = (
   bindingId: string,
@@ -32,7 +44,13 @@ export const useShortcutCapture = (
     onDone,
     inert = false,
     escapeCancels = false,
-  }: { onDone?: () => void; inert?: boolean; escapeCancels?: boolean } = {},
+    deleteClears = false,
+  }: {
+    onDone?: () => void;
+    inert?: boolean;
+    escapeCancels?: boolean;
+    deleteClears?: boolean;
+  } = {},
 ) => {
   const { t } = useTranslation();
   const { getSetting, updateBinding } = useSettings();
@@ -68,20 +86,26 @@ export const useShortcutCapture = (
   }, [release]);
 
   const commit = useCallback(
-    async (binding: string) => {
+    async (pressed: string) => {
+      const binding = deleteClears && isDelete(pressed) ? "" : pressed;
       try {
         if (!inert) await updateBinding(bindingId, binding);
       } catch (error) {
         console.error("Failed to change binding:", error);
+        const reason = error instanceof Error ? error.message : String(error);
+        const taken = reason.startsWith("taken:") && NAMES[reason.slice(6)];
         notify({
-          title: t("settings.general.shortcut.errors.set", {
-            error: String(error),
-          }),
+          title:
+            reason === "needs-modifier"
+              ? t("app.shortcut.needsModifier")
+              : taken
+                ? t("app.shortcut.taken", { name: t(taken) })
+                : t("settings.general.shortcut.errors.set", { error: reason }),
         });
       }
       await finish();
     },
-    [bindingId, finish, inert, t, updateBinding],
+    [bindingId, deleteClears, finish, inert, t, updateBinding],
   );
 
   /** Resolves to whether capture began. */

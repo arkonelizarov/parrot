@@ -22,19 +22,19 @@ use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::{cli::CliArgs, settings, tray};
 
 /// Leaves the start to loading the model and the shortcuts.
-const FIRST_CHECK: Duration = Duration::from_secs(10);
+const FIRST_CHECK: Duration = Duration::from_secs(60);
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
-/// After a check that failed: the Mac is often online again in a moment.
-const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 /// How often to see whether a check is due. Timers stand
 /// still while the Mac sleeps, so a check is due by the clock on the wall.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// How often a downloaded update looks whether it can go in.
-const WAIT_STEP: Duration = Duration::from_millis(500);
+const WAIT_STEP: Duration = Duration::from_secs(1);
+/// A window nobody has touched for this long doesn't hold an update up.
+const UNTOUCHED: Duration = Duration::from_secs(5 * 60);
 /// A network that takes the question and never answers must not stop the checks.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// How long "Up to date" stays.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// How long "Up to date" and "Could not update" stay.
 const RESULT_STAYS: Duration = Duration::from_secs(4);
 /// Each try downloads the whole app again.
 const MAX_TRIES: u32 = 3;
@@ -211,17 +211,15 @@ pub fn watch(app: &AppHandle) {
             () = check_now.notified() => true,
         };
         let mut checked: Option<SystemTime> = None;
-        let mut wait = CHECK_EVERY;
         let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
-            if auto_update_is_on(&app) && (asked || is_due(checked, wait, SystemTime::now())) {
+            if auto_update_is_on(&app) && (asked || is_due(checked, SystemTime::now())) {
                 if asked {
                     tries.start_over();
                 }
-                let done = look(&app, &mut tries).await;
+                look(&app, &mut tries).await;
                 // After the look: it may have waited long for the window to close.
                 checked = Some(SystemTime::now());
-                wait = if done { CHECK_EVERY } else { RETRY_AFTER };
             }
             asked = tokio::select! {
                 () = tokio::time::sleep(LOOK_EVERY) => false,
@@ -231,9 +229,9 @@ pub fn watch(app: &AppHandle) {
     });
 }
 
-fn is_due(checked: Option<SystemTime>, wait: Duration, now: SystemTime) -> bool {
+fn is_due(checked: Option<SystemTime>, now: SystemTime) -> bool {
     match checked.map(|at| now.duration_since(at)) {
-        Some(Ok(since)) => since >= wait,
+        Some(Ok(since)) => since >= CHECK_EVERY,
         // Never checked, or the clock was set back.
         _ => true,
     }
@@ -272,17 +270,61 @@ impl Tries {
     }
 }
 
-/// Whether a restart would go unnoticed: no dictation, and nothing is open.
+/// Whether a restart would go unnoticed: no dictation, and no window is in use.
 fn is_unattended(app: &AppHandle) -> bool {
-    !tray::dictation_in_progress(app) && !window_is_open(app)
+    !tray::dictation_in_progress(app) && !window_is_in_use(app)
 }
 
-fn window_is_open(app: &AppHandle) -> bool {
+fn window_is_in_use(app: &AppHandle) -> bool {
     #[cfg(target_os = "macos")]
-    if crate::menu_window::is_open() {
+    if crate::menu_window::is_open() && idle::of_the_mac() < UNTOUCHED {
         return true;
     }
-    main_window_is_open(app)
+    main_window_is_open(app) && idle::of_the_main_window() < UNTOUCHED
+}
+
+/// How long ago something was last done.
+pub mod idle {
+    use std::sync::{Mutex, PoisonError};
+    use std::time::{Duration, Instant};
+
+    /// When the main window last lost the keyboard. `None` while it has it.
+    static LEFT: Mutex<Option<Instant>> = Mutex::new(None);
+
+    pub fn main_window_focused(focused: bool) {
+        *LEFT.lock().unwrap_or_else(PoisonError::into_inner) = (!focused).then(Instant::now);
+    }
+
+    pub fn of_the_main_window() -> Duration {
+        let left = *LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+        since_touched(left, of_the_mac())
+    }
+
+    /// What is done on the Mac while the window has the keyboard is done in it.
+    pub(super) fn since_touched(left: Option<Instant>, of_the_mac: Duration) -> Duration {
+        left.map_or(of_the_mac, |left| left.elapsed())
+    }
+
+    /// Since the last key, click or move of the pointer.
+    #[cfg(target_os = "macos")]
+    pub fn of_the_mac() -> Duration {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+        }
+        /// `kCGEventSourceStateHIDSystemState` and `kCGAnyInputEventType`.
+        const OF_THE_USER: i32 = 1;
+        const ANY: u32 = u32::MAX;
+        // SAFETY: takes and returns plain numbers, on any thread.
+        let seconds = unsafe { CGEventSourceSecondsSinceLastEventType(OF_THE_USER, ANY) };
+        Duration::try_from_secs_f64(seconds).unwrap_or_default()
+    }
+
+    /// Nothing is installed there without a click.
+    #[cfg(not(target_os = "macos"))]
+    pub fn of_the_mac() -> Duration {
+        Duration::ZERO
+    }
 }
 
 fn main_window_is_open(app: &AppHandle) -> bool {
@@ -343,12 +385,12 @@ fn is_writable(path: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
-/// One check, and the update if there is one. Returns `false` if it should be
-/// tried again soon. Failing only shows in the tip of Auto-update.
-async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
+/// One check, and the update if there is one. Failing only shows in the tip of
+/// Auto-update, for a moment.
+async fn look(app: &AppHandle, tries: &mut Tries) {
     // Not over an update that a click has started.
     if !begin(app, UpdateStage::Checking) {
-        return true;
+        return;
     }
     let check = app
         .state::<UpdateState>()
@@ -357,19 +399,20 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
         + 1;
     let Some(found) = unless_turned_off(app, find(app)).await else {
         turned_off(app);
-        return true;
+        return;
     };
     let update = match found {
         Ok(Some(update)) => update,
         Ok(None) => {
             finish_check(app, UpdateStage::UpToDate, Some(None));
             clear_result_later(app, check);
-            return true;
+            return;
         }
         Err(e) => {
             debug!("Could not check for an update: {e}");
             finish_check(app, UpdateStage::Failed, None);
-            return false;
+            clear_result_later(app, check);
+            return;
         }
     };
     let version = update.version.clone();
@@ -386,14 +429,15 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
         UpdateStage::Installing
     };
     if !finish_check(app, stage, Some(Some(version))) {
-        return true;
+        return;
     }
     if stage != UpdateStage::Installing {
+        clear_result_later(app, check);
         // It may have been turned off just before this was shown.
         if !auto_update_is_on(app) {
             turned_off(app);
         }
-        return true;
+        return;
     }
 
     let installed = match unless_turned_off(app, download(&update)).await {
@@ -405,13 +449,12 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
         Ok(()) => {
             debug!("Auto-update was turned off, so the update is dropped");
             change(app, |status| *status = UpdateStatus::default());
-            true
         }
         Err(e) => {
             warn!("Could not update by itself: {e}");
             tries.failed += 1;
             change(app, |status| status.stage = UpdateStage::Failed);
-            tries.failed >= MAX_TRIES
+            clear_result_later(app, check);
         }
     }
 }
@@ -450,7 +493,7 @@ fn clear_result_later(app: &AppHandle, check: u32) {
         tokio::time::sleep(RESULT_STAYS).await;
         if app.state::<UpdateState>().checks.load(Ordering::SeqCst) == check {
             change(&app, |status| {
-                if status.stage == UpdateStage::UpToDate {
+                if matches!(status.stage, UpdateStage::UpToDate | UpdateStage::Failed) {
                     status.stage = UpdateStage::Idle;
                 }
             });
@@ -590,7 +633,7 @@ async fn unless_too_big<T>(
 }
 
 /// A restart would lose what is being said. One that nobody clicked for also waits
-/// until every window is closed.
+/// until no window is in use.
 fn may_restart(app: &AppHandle, start: Start) -> bool {
     match start {
         Start::ByItself => is_unattended(app),
@@ -708,7 +751,9 @@ async fn replace_and_restart(
     }
     info!("Updated to {}, restarting", update.version);
     std::env::set_var(UPDATED_TO, &update.version);
-    if main_window_is_open(app) {
+    // One that nobody clicked for opens without a window: somebody may be typing in
+    // another app by now.
+    if start == Start::ByClick && main_window_is_open(app) {
         std::env::remove_var(UPDATED_HIDDEN);
     } else {
         std::env::set_var(UPDATED_HIDDEN, "1");
@@ -954,13 +999,26 @@ mod tests {
     #[test]
     fn checks_by_the_clock() {
         let now = SystemTime::now();
-        assert!(is_due(None, CHECK_EVERY, now));
-        assert!(!is_due(Some(now - CHECK_EVERY / 2), CHECK_EVERY, now));
-        assert!(is_due(Some(now - CHECK_EVERY), CHECK_EVERY, now));
-        // A failed check is tried again sooner.
-        assert!(is_due(Some(now - RETRY_AFTER), RETRY_AFTER, now));
+        assert!(is_due(None, now));
+        assert!(!is_due(Some(now - CHECK_EVERY / 2), now));
+        assert!(is_due(Some(now - CHECK_EVERY), now));
         // The clock was set back.
-        assert!(is_due(Some(now + CHECK_EVERY), CHECK_EVERY, now));
+        assert!(is_due(Some(now + CHECK_EVERY), now));
+    }
+
+    #[test]
+    fn a_window_is_free_once_nobody_touches_it() {
+        use std::time::Instant;
+        let just_now = Duration::from_secs(1);
+        let left = |ago: Duration| Instant::now().checked_sub(ago);
+        // It has the keyboard, so what counts is the Mac.
+        assert!(idle::since_touched(None, just_now) < UNTOUCHED);
+        assert!(idle::since_touched(None, UNTOUCHED) >= UNTOUCHED);
+        // Somebody works in another app, and the window just stands there.
+        assert!(idle::since_touched(left(just_now), just_now) < UNTOUCHED);
+        if let Some(left) = left(UNTOUCHED) {
+            assert!(idle::since_touched(Some(left), just_now) >= UNTOUCHED);
+        }
     }
 
     #[test]
