@@ -34,6 +34,7 @@ pub enum NoticeSource {
     Dictation,
     Model,
     Update,
+    Settings,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -52,6 +53,8 @@ pub enum NoticeCode {
     AiKeyRejected,
     AiOffline,
     UpdateFailed,
+    SettingsReset,
+    SettingsNotSaved,
 }
 
 impl NoticeCode {
@@ -66,8 +69,12 @@ impl NoticeCode {
             | Self::RecordingFailed
             | Self::ModelLoadFailed
             | Self::NoModelSelected
-            | Self::UpdateFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::AiKeyRejected | Self::AiOffline => NoticeLevel::Warning,
+            | Self::UpdateFailed
+            | Self::SettingsNotSaved => NoticeLevel::Error,
+            Self::PostProcessFailed
+            | Self::AiKeyRejected
+            | Self::AiOffline
+            | Self::SettingsReset => NoticeLevel::Warning,
         }
     }
 
@@ -87,6 +94,8 @@ impl NoticeCode {
             Self::AiKeyRejected => &strings.ai_key_rejected_title,
             Self::AiOffline => &strings.ai_offline_title,
             Self::UpdateFailed => &strings.update_failed_title,
+            Self::SettingsReset => &strings.settings_reset_title,
+            Self::SettingsNotSaved => &strings.settings_not_saved_title,
         }
     }
 }

@@ -63,6 +63,14 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.updateFailedTitle",
     explanation: (t) => t("errors.updateFailed"),
   },
+  SettingsReset: {
+    title: "errors.settingsResetTitle",
+    explanation: (t) => t("errors.settingsReset"),
+  },
+  SettingsNotSaved: {
+    title: "errors.settingsNotSavedTitle",
+    explanation: (t) => t("errors.settingsNotSaved"),
+  },
 };
 
 export const noticeDisplay = (code: NoticeCode) => NOTICE_DISPLAY[code];

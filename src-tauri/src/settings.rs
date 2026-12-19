@@ -5,8 +5,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use specta::Type;
 use std::collections::HashMap;
 use std::fmt;
-use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
+use std::sync::{Mutex, PoisonError};
+use tauri::{AppHandle, Manager, State};
+
+use crate::notices::{self, Notice, NoticeCode, NoticeSource};
+use crate::settings_file::SettingsFile;
 
 pub const APPLE_INTELLIGENCE_PROVIDER_ID: &str = "apple_intelligence";
 pub const APPLE_INTELLIGENCE_DEFAULT_MODEL_ID: &str = "Apple Intelligence";
@@ -1152,14 +1155,73 @@ impl AppSettings {
     }
 }
 
+/// Opened with the first look at a setting, which can come from any thread.
+fn file(app: &AppHandle) -> State<'_, SettingsFile> {
+    static OPENING: Mutex<()> = Mutex::new(());
+    if app.try_state::<SettingsFile>().is_none() {
+        let _opening = OPENING.lock().unwrap_or_else(PoisonError::into_inner);
+        if app.try_state::<SettingsFile>().is_none() {
+            let path = crate::portable::resolve_app_data(app, SETTINGS_STORE_PATH)
+                .expect("there is a folder for the app's data");
+            app.manage(SettingsFile::open(path));
+        }
+    }
+    app.state()
+}
+
+/// Writes the settings. If that fails, they hold until Parrot quits, and the user is
+/// told.
+fn save(app: &AppHandle, settings: &AppSettings) {
+    let value = serde_json::to_value(settings).expect("settings are JSON");
+    match file(app).set(value) {
+        Ok(true) => notices::clear_matching(
+            app,
+            NoticeSource::Settings,
+            Some(NoticeCode::SettingsNotSaved),
+        ),
+        Ok(false) => {}
+        Err(e) => {
+            warn!("Could not save the settings: {e}");
+            notices::raise(
+                app,
+                Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Settings),
+            );
+        }
+    }
+}
+
+/// Tells the user if their settings were lost. Once, when Parrot has started.
+pub fn report_damage(app: &AppHandle) {
+    if file(app).was_damaged() {
+        notices::raise(
+            app,
+            Notice::new(NoticeCode::SettingsReset, NoticeSource::Settings),
+        );
+    }
+}
+
+/// What the user may have turned off, and what must not come back on by itself when
+/// nobody knows.
+const OFF_IF_UNKNOWN: [&str; 3] = ["auto_update", "keep_recordings", "autostart_enabled"];
+
+/// For when what the user had set up can't be read. Setup was done before, and
+/// finishing it again would turn Auto-launch on.
+fn settings_after_damage() -> AppSettings {
+    AppSettings {
+        auto_update: false,
+        keep_recordings: false,
+        autostart_enabled: false,
+        onboarding_completed: true,
+        ..get_default_settings()
+    }
+}
+
 pub fn get_settings(app: &AppHandle) -> AppSettings {
-    let store = app
-        .store(crate::portable::store_path(SETTINGS_STORE_PATH))
-        .expect("Failed to initialize store");
+    let file = file(app);
 
     // Settings reads also persist one-time migrations. Migration helpers are
     // idempotent, so this converges after the first read of an older store.
-    let mut settings = if let Some(settings_value) = store.get("settings") {
+    let mut settings = if let Some(settings_value) = file.get() {
         let (mut settings, mut updated) =
             match serde_json::from_value::<AppSettings>(settings_value.clone()) {
                 Ok(settings) => (settings, false),
@@ -1183,18 +1245,22 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
         }
 
         if updated {
-            store.set("settings", serde_json::to_value(&settings).unwrap());
+            save(app, &settings);
         }
 
         settings
     } else {
-        let default_settings = get_default_settings();
-        store.set("settings", serde_json::to_value(&default_settings).unwrap());
-        default_settings
+        let new_settings = if file.was_damaged() {
+            settings_after_damage()
+        } else {
+            get_default_settings()
+        };
+        save(app, &new_settings);
+        new_settings
     };
 
     if ensure_post_process_defaults(&mut settings) {
-        store.set("settings", serde_json::to_value(&settings).unwrap());
+        save(app, &settings);
     }
 
     settings
@@ -1208,7 +1274,7 @@ pub fn get_settings(app: &AppHandle) -> AppSettings {
 fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
     let Some(stored_map) = stored.as_object() else {
         warn!("Stored settings are not a JSON object; falling back to defaults");
-        return get_default_settings();
+        return settings_after_damage();
     };
 
     let mut merged = serde_json::to_value(get_default_settings())
@@ -1226,6 +1292,9 @@ fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
                 .as_object_mut()
                 .expect("merged settings stay an object");
             match previous {
+                Some(_) if OFF_IF_UNKNOWN.contains(&key.as_str()) => {
+                    map.insert(key.clone(), false.into())
+                }
                 Some(previous) => map.insert(key.clone(), previous),
                 None => map.remove(key),
             };
@@ -1234,7 +1303,7 @@ fn salvage_settings(stored: &serde_json::Value) -> AppSettings {
 
     serde_json::from_value(merged).unwrap_or_else(|e| {
         warn!("Failed to reassemble salvaged settings ({e}); falling back to defaults");
-        get_default_settings()
+        settings_after_damage()
     })
 }
 
@@ -1536,21 +1605,7 @@ pub fn update_checks_effectively_enabled(settings: &AppSettings) -> bool {
 }
 
 pub fn write_settings(app: &AppHandle, settings: AppSettings) {
-    let store = app
-        .store(crate::portable::store_path(SETTINGS_STORE_PATH))
-        .expect("Failed to initialize store");
-
-    store.set("settings", serde_json::to_value(&settings).unwrap());
-}
-
-/// Writes the settings file now; a change is otherwise written a moment later.
-pub fn save_now(app: &AppHandle) {
-    let saved = app
-        .store(crate::portable::store_path(SETTINGS_STORE_PATH))
-        .and_then(|store| store.save());
-    if let Err(e) = saved {
-        warn!("Failed to save the settings file: {e}");
-    }
+    save(app, &settings);
 }
 
 pub fn get_bindings(app: &AppHandle) -> HashMap<String, ShortcutBinding> {
@@ -1852,6 +1907,20 @@ mod tests {
     }
 
     #[test]
+    fn what_the_user_may_have_turned_off_stays_off_when_nobody_knows() {
+        for key in OFF_IF_UNKNOWN {
+            let mut stored = default_settings_json();
+            stored[key] = serde_json::json!("damaged");
+            let salvaged = serde_json::to_value(salvage_settings(&stored)).unwrap();
+            assert_eq!(salvaged[key], false, "{key}");
+            let after = serde_json::to_value(settings_after_damage()).unwrap();
+            assert_eq!(after[key], false, "{key}");
+        }
+        // Finishing setup once more would turn Auto-launch on.
+        assert!(settings_after_damage().onboarding_completed);
+    }
+
+    #[test]
     fn salvage_of_non_object_store_falls_back_to_defaults() {
         for stored in [
             serde_json::json!("corrupt"),
@@ -1861,7 +1930,7 @@ mod tests {
             let salvaged = salvage_settings(&stored);
             assert_eq!(
                 serde_json::to_value(&salvaged).unwrap(),
-                default_settings_json()
+                serde_json::to_value(settings_after_damage()).unwrap()
             );
         }
     }

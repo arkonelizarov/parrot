@@ -138,10 +138,29 @@ pub fn shortcuts_initialized(app: &AppHandle) -> bool {
 #[tauri::command]
 pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     let mut settings = crate::settings::get_settings(&app);
-    if settings.onboarding_completed {
+    if !finishes_setup(&mut settings) {
         return Ok(());
     }
-    settings.onboarding_completed = true;
     crate::settings::write_settings(&app, settings);
     crate::shortcut::change_autostart_setting(app, true)
+}
+
+/// `false` if setup was finished before: it can come back for a missing permission,
+/// and Auto-launch is the user's choice by then.
+fn finishes_setup(settings: &mut AppSettings) -> bool {
+    !std::mem::replace(&mut settings.onboarding_completed, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::get_default_settings;
+
+    #[test]
+    fn only_the_first_setup_turns_auto_launch_on() {
+        let mut settings = get_default_settings();
+        assert!(!settings.autostart_enabled);
+        assert!(finishes_setup(&mut settings));
+        assert!(!finishes_setup(&mut settings));
+    }
 }

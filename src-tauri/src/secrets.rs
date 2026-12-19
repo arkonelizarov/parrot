@@ -231,8 +231,6 @@ pub fn move_keys_to_keychain(app: &AppHandle) {
             Err(e) => error!("Could not move the AI key for '{provider_id}': {e}"),
         }
     }
-    // At once, rather than with the next change of a setting.
-    settings::save_now(app);
 }
 
 #[cfg(all(test, target_os = "macos"))]

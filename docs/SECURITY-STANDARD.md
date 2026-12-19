@@ -94,6 +94,7 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 
 - 7.1. The AI service sees the text it is sent. That service's own rules apply to it.
 - 7.2. Other programs can read the clipboard, and with it the last text if Copy last text is on.
+- 7.3. A program that already runs under the same user can change what Parrot stores. The list of checked models is next to the models and tells a file by its size and time, so it guards against a wrong file, not against such a program.
 
 ## 8. Checklist
 

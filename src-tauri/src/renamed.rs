@@ -169,7 +169,6 @@ pub fn settle_auto_launch(app: &AppHandle) {
     let was_on = settings.autostart_enabled;
     settings.autostart_enabled = false;
     settings::write_settings(app, settings);
-    settings::save_now(app);
     let note = if was_on { AUTO_LAUNCH_OFF } else { SETTLED };
     if let Err(e) = std::fs::write(&path, note) {
         warn!("Could not note that Auto-launch is off: {e}");

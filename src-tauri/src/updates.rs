@@ -647,6 +647,10 @@ fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
     let (Some(app), None) = (entries.next().transpose()?, entries.next()) else {
         return Err(std::io::Error::other("the update isn't a single app"));
     };
+    // A link would have something else checked than what is installed.
+    if !app.file_type()?.is_dir() {
+        return Err(std::io::Error::other("the update isn't an app"));
+    }
     verify_app(&app.path(), version, REQUIREMENT)
 }
 
@@ -832,6 +836,98 @@ mod tests {
             "{stranger}"
         );
         assert!(verify(b"not an archive", "0.3.0").is_err());
+    }
+
+    /// An archive with these files, or with links where there is a target.
+    #[cfg(target_os = "macos")]
+    fn archive_of(entries: &[(&str, Option<&str>)]) -> Vec<u8> {
+        let mut archive = Vec::new();
+        for (name, target) in entries {
+            let mut header = [0u8; 512];
+            let mut put = |at: usize, text: &str| {
+                header[at..at + text.len()].copy_from_slice(text.as_bytes());
+            };
+            put(0, name);
+            put(100, "0000755");
+            put(108, "0000000");
+            put(116, "0000000");
+            put(124, "00000000000");
+            put(136, "00000000000");
+            put(148, "        ");
+            put(156, if target.is_some() { "2" } else { "0" });
+            put(157, target.unwrap_or_default());
+            put(257, "ustar\x0000");
+            let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+            header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+            archive.extend_from_slice(&header);
+        }
+        archive.extend_from_slice(&[0; 1024]);
+        archive
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn takes_nothing_but_a_single_app_from_the_archive() {
+        let refused = |entries: &[(&str, Option<&str>)]| {
+            verify(&archive_of(entries), "0.3.0")
+                .unwrap_err()
+                .to_string()
+        };
+        let app = ("Parrot.app/Contents/Info.plist", None);
+        assert!(refused(&[app]).contains("isn't from Parrot's developer"));
+        assert!(refused(&[app, ("More.app/file", None)]).contains("isn't a single app"));
+        assert!(refused(&[]).contains("isn't a single app"));
+        assert!(refused(&[("Parrot.app", Some("/Applications"))]).contains("isn't an app"));
+        assert!(refused(&[("Parrot.app", None)]).contains("isn't an app"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn unpacks_nothing_outside_its_own_folder() {
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().to_str().unwrap();
+        // The folder it unpacks into is next to this one.
+        let neighbor = outside.path().file_name().unwrap().to_str().unwrap();
+        let entries = [
+            vec![(format!("../{neighbor}/file"), None)],
+            vec![(format!("{target}/file"), None)],
+            vec![
+                ("Parrot.app".to_string(), Some(target)),
+                ("Parrot.app/file".to_string(), None),
+            ],
+        ];
+        for entries in entries {
+            let entries: Vec<_> = entries.iter().map(|(n, t)| (n.as_str(), *t)).collect();
+            assert!(verify(&archive_of(&entries), "0.3.0").is_err());
+            let found = std::fs::read_dir(outside.path()).unwrap().count();
+            assert_eq!(found, 0, "{entries:?}");
+        }
+    }
+
+    #[test]
+    fn whatever_the_feed_says_is_either_understood_or_passed_over() {
+        let mut random = crate::random_test_data::Random::new();
+        for _ in 0..2000 {
+            let release = serde_json::json!({ "minimum_system_version": random.text(12) });
+            fits_this_system(&release, "14.0");
+            let feed = random.damage(br#"{"minimum_system_version":"14.0","version":"0.5.0"}"#);
+            if let Ok(feed) = serde_json::from_slice(&feed) {
+                fits_this_system(&feed, &random.text(8));
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_damaged_archive_is_never_taken() {
+        let mut random = crate::random_test_data::Random::new();
+        let good = archive_of(&[("Parrot.app/Contents/Info.plist", None)]);
+        for _ in 0..20 {
+            assert!(
+                verify(&random.damage(&good), "0.3.0").is_err(),
+                "{random:?}"
+            );
+        }
     }
 
     /// Run before a release: PARROT_ARCHIVE=Parrot.app.tar.gz PARROT_VERSION=0.3.0
