@@ -326,7 +326,10 @@ mod tests {
         app.manage(NoticeStore::default());
         let not_saved = Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Saving);
         add(app.handle(), not_saved.clone());
-        assert_eq!(*app.state::<NoticeStore>().lock(), [not_saved.clone()]);
+        assert_eq!(
+            *app.state::<NoticeStore>().lock(),
+            std::slice::from_ref(&not_saved)
+        );
 
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(tauri_specta::collect_events![NoticesChanged])

@@ -1,18 +1,145 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
-test.describe("Handy App", () => {
-  test("dev server responds", async ({ page }) => {
-    // Just verify the dev server is running and responds
-    const response = await page.goto("/");
-    expect(response?.status()).toBe(200);
+const ENTRY = {
+  id: 1,
+  file_name: "handy-1.wav",
+  timestamp: 1_700_000_000,
+  saved: false,
+  title: "",
+  transcription_text: "Move the review to Thursday",
+  post_processed_text: null,
+  post_process_prompt: null,
+  post_process_requested: false,
+};
+
+const SETTINGS = {
+  onboarding_completed: true,
+  bindings: {
+    transcribe: { id: "transcribe", current_binding: "option+space" },
+  },
+  history_limit: 1000,
+  recording_retention_period: "preserve_limit",
+  keep_recordings: true,
+  auto_update: true,
+  autostart_enabled: false,
+  post_process_enabled: false,
+};
+
+/** Opens the window with `answers` in place of the Rust side. */
+const open = async (page: Page, answers: Record<string, unknown> = {}) => {
+  await page.addInitScript(
+    (answers) => {
+      let id = 1;
+      const calls: string[] = [];
+      Object.assign(window, {
+        calls,
+        __TAURI_OS_PLUGIN_INTERNALS__: {
+          platform: "macos",
+          os_type: "macos",
+          family: "unix",
+          arch: "aarch64",
+          version: "26.0",
+          eol: "\n",
+        },
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        __TAURI_INTERNALS__: {
+          metadata: {
+            currentWindow: { label: "main" },
+            currentWebview: { windowLabel: "main", label: "main" },
+          },
+          transformCallback: () => id++,
+          unregisterCallback() {},
+          convertFileSrc: (path: string) => path,
+          invoke: async (command: string) => {
+            calls.push(command);
+            if (command.startsWith("plugin:macos-permissions")) return true;
+            if (command === "plugin:app|version") return "1.0.0";
+            if (command === "plugin:event|listen") return id++;
+            const answer = answers[command] as { refused?: string } | undefined;
+            if (answer?.refused) throw answer.refused;
+            return answer ?? null;
+          },
+        },
+      });
+    },
+    {
+      get_app_settings: SETTINGS,
+      get_default_settings: SETTINGS,
+      get_history_entries: { entries: [ENTRY], has_more: false },
+      get_history_stats: { count: 1, bytes: 1000, has_damaged_copy: false },
+      get_available_models: [],
+      get_available_microphones: [],
+      get_active_notices: [],
+      get_update_status: { version: null, stage: "idle" },
+      finish_rename: { auto_launch: false, ai_key: false },
+      ...answers,
+    },
+  );
+  await page.goto("/");
+};
+
+const calls = (page: Page, command: string) =>
+  page.evaluate(
+    (command) =>
+      (window as unknown as { calls: string[] }).calls.filter(
+        (call) => call === command,
+      ).length,
+    command,
+  );
+
+test("shows how to dictate and what was dictated", async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole("heading", { name: "Dictate" })).toBeVisible();
+  await page.getByText("History", { exact: true }).click();
+  await expect(page.getByText(ENTRY.transcription_text)).toBeVisible();
+});
+
+test("asks before a dictation is deleted", async ({ page }) => {
+  await open(page);
+  await page.getByText("History", { exact: true }).click();
+  const copy = page.getByRole("button", { name: "Copy", exact: true });
+  const question = page.getByRole("alertdialog");
+
+  await copy.press("Backspace");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  expect(await calls(page, "delete_history_entry")).toBe(0);
+
+  await copy.press("Backspace");
+  await question.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(ENTRY.transcription_text)).toBeHidden();
+  expect(await calls(page, "delete_history_entry")).toBe(1);
+});
+
+test("a refused setting goes back and says so", async ({ page }) => {
+  await open(page, {
+    change_keep_recordings_setting: { refused: "The disk is full" },
   });
+  await page.getByText("History", { exact: true }).click();
+  const recordings = page.getByRole("checkbox", { name: "Voice recordings" });
+  await recordings.press("Space");
+  await expect(
+    page.getByRole("status").filter({ hasText: "The disk is full" }),
+  ).toBeVisible();
+  await expect(recordings).toBeChecked();
+});
 
-  test("page has html structure", async ({ page }) => {
-    await page.goto("/");
-
-    // Verify basic HTML structure exists
-    const html = await page.content();
-    expect(html).toContain("<html");
-    expect(html).toContain("<body");
+test("says that macOS has to allow Auto-launch", async ({ page }) => {
+  await open(page, {
+    change_autostart_setting: { refused: "needs-approval" },
   });
+  const launch = page.getByRole("button", { name: "Auto-launch" });
+  await launch.click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "System Settings → General → Login Items." }),
+  ).toBeVisible();
+  await expect(launch).toHaveAttribute("aria-pressed", "false");
+});
+
+test("an unused key can be removed", async ({ page }) => {
+  await open(page, { has_unused_ai_key: true });
+  await page.getByRole("button", { name: "Remove key" }).click();
+  expect(await calls(page, "set_ai_key")).toBe(1);
 });

@@ -33,8 +33,23 @@ export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity
 export RUSTFLAGS="--remap-path-prefix=$HOME=~"
 export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~" OBJCFLAGS="-ffile-prefix-map=$HOME=~"
 
+# Whatever happens, no second copy of the app stays behind for Spotlight or macOS to
+# find: the one to use is in Applications. Nothing looks into a folder named so.
+BUILT=src-tauri/target/release/bundle/macos/Parrot.app
+WORK=$(mktemp -d)
+mv "$WORK" "$WORK.noindex"
+WORK=$WORK.noindex
+APP=$WORK/Parrot.app
+clean_up() {
+  scripts/unregister.sh "$BUILT" "$APP" "$WORK/unzipped/Parrot.app" || true
+  rm -rf "$BUILT" "$WORK"
+}
+trap clean_up EXIT
+trap 'exit 1' INT TERM HUP
+
+bun install --frozen-lockfile
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
-APP=src-tauri/target/release/bundle/macos/Parrot.app
+mv "$BUILT" "$APP"
 scripts/notarize.sh "$APP"
 
 # The same name every time: the README links to the latest one.
@@ -43,12 +58,9 @@ rm -f "$ZIP"
 # Without --norsrc the archive gets "._" files, and the signature is broken after
 # an ordinary unzip.
 ditto -c -k --norsrc --keepParent "$APP" "$ZIP"
-UNZIPPED=$(mktemp -d)
-unzip -q "$ZIP" -d "$UNZIPPED"
-codesign --verify --deep --strict "$UNZIPPED/Parrot.app"
-xcrun stapler validate -q "$UNZIPPED/Parrot.app"
-scripts/unregister.sh "$UNZIPPED/Parrot.app" "$APP"
-rm -rf "$UNZIPPED"
+unzip -q "$ZIP" -d "$WORK/unzipped"
+codesign --verify --deep --strict "$WORK/unzipped/Parrot.app"
+xcrun stapler validate -q "$WORK/unzipped/Parrot.app"
 
 # What the app's own updates read and install.
 OUT=$(dirname "$ZIP")
@@ -56,7 +68,3 @@ scripts/update-feed.sh "$APP" "$VERSION" "$NOTES" "https://github.com/$REPO/rele
 
 gh release create "$TAG" "$ZIP" "$OUT/Parrot.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
   --title "Parrot $VERSION" --notes-file "$NOTES"
-
-# The copy to use is the one in Applications. A build replaces this one's files,
-# which breaks it if it is running.
-rm -rf "$APP"

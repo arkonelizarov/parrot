@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "src-tauri/src/catalog/catalog.json"
+      - "src-tauri/**"
+      - "tests/**"
       - "scripts/**"
       - "package.json"
       - "bun.lock"
@@ -18,7 +19,8 @@ on:
   pull_request:
     paths:
       - "src/**"
-      - "src-tauri/src/catalog/catalog.json"
+      - "src-tauri/**"
+      - "tests/**"
       - "scripts/**"
       - "package.json"
       - "bun.lock"
@@ -59,6 +61,12 @@ jobs:
 
       - name: Test keyboard utilities
         run: bun run test:keyboard
+
+      - name: Test model downloads
+        run: bun run test:downloads
+
+      - name: Check types
+        run: bunx tsc --noEmit
 
       - name: Run ESLint
         run: bun run lint
