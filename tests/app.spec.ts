@@ -52,7 +52,8 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
           convertFileSrc: (path: string) => path,
           invoke: async (command: string) => {
             calls.push(command);
-            if (command.startsWith("plugin:macos-permissions")) return true;
+            if (command.startsWith("plugin:macos-permissions"))
+              return answers.permissions;
             if (command === "plugin:app|version") return "1.0.0";
             if (command === "plugin:event|listen") return id++;
             const answer = answers[command] as { refused?: string } | undefined;
@@ -71,6 +72,9 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
       get_available_microphones: [],
       get_active_notices: [],
       get_update_status: { version: null, stage: "idle" },
+      permissions: true,
+      is_just_renamed: false,
+      runs_from_a_disk_image: false,
       finish_rename: { auto_launch: false, ai_key: false },
       ...answers,
     },
@@ -142,4 +146,38 @@ test("an unused key can be removed", async ({ page }) => {
   await open(page, { has_unused_ai_key: true });
   await page.getByRole("button", { name: "Remove key" }).click();
   expect(await calls(page, "set_ai_key")).toBe(1);
+});
+
+const MOVE = "Move Parrot to Applications.";
+const PLACE_NOTICE = {
+  code: "MoveToApplications",
+  source: "place",
+  level: "warning",
+  detail: null,
+};
+
+test("asks to be moved off the disk image when the window opens", async ({
+  page,
+}) => {
+  await open(page, {
+    runs_from_a_disk_image: true,
+    get_active_notices: [PLACE_NOTICE],
+  });
+  await expect(
+    page.getByRole("status").filter({ hasText: MOVE }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Auto-launch" })).toBeVisible();
+});
+
+test("asks for no permission on the disk image", async ({ page }) => {
+  await open(page, { permissions: false, runs_from_a_disk_image: true });
+  await expect(page.getByRole("heading", { name: MOVE })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
+});
+
+test("asks for permissions in Applications", async ({ page }) => {
+  await open(page, { permissions: false });
+  await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(2);
+  await expect(page.getByText(MOVE)).toHaveCount(0);
 });

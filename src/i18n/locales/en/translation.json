@@ -98,6 +98,7 @@
     "setup": {
       "title": "Speak instead of typing",
       "detail": "In Russian, in English, or both at once.",
+      "moveDetail": "Quit it here, drag it to Applications and open it there.",
       "renamedTitle": "Allow Parrot once more",
       "renamedDetail": "It has a new name inside macOS, so macOS asks again. Your settings and history are still here.",
       "renamedAutoLaunch": "Auto-launch is off",

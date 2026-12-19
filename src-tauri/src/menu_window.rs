@@ -225,6 +225,7 @@ fn state<'a>(
         auto_launch: inputs.auto_launch,
         launch_note: inputs.launch_refused.map(|refusal| match refusal {
             Refusal::NeedsApproval => strings.launch_needs_approval.as_str(),
+            Refusal::NeedsMove => strings.move_to_applications_title.as_str(),
             Refusal::Failed => strings.launch_failed.as_str(),
         }),
         auto_update: inputs.auto_update,
@@ -343,6 +344,7 @@ fn act(app: &AppHandle, action: &str) -> bool {
             *lock(&LAUNCH_REFUSED) = match &result {
                 Ok(()) => None,
                 Err(code) if code == Refusal::NeedsApproval.code() => Some(Refusal::NeedsApproval),
+                Err(code) if code == Refusal::NeedsMove.code() => Some(Refusal::NeedsMove),
                 Err(_) => Some(Refusal::Failed),
             };
             tray::update_tray_menu(app);
@@ -465,6 +467,11 @@ mod tests {
         assert_eq!(
             json(&inputs, false)["launchNote"],
             "Allow Parrot in System Settings → General → Login Items."
+        );
+        inputs.launch_refused = Some(Refusal::NeedsMove);
+        assert_eq!(
+            json(&inputs, false)["launchNote"],
+            "Move Parrot to Applications."
         );
         inputs.launch_refused = Some(Refusal::Failed);
         assert_eq!(

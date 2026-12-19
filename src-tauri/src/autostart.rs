@@ -19,6 +19,8 @@ use crate::settings;
 pub enum Refusal {
     /// Only the user can allow it, in System Settings.
     NeedsApproval,
+    /// Parrot is still on the disk image it came in, and macOS would open that one.
+    NeedsMove,
     Failed,
 }
 
@@ -27,6 +29,7 @@ impl Refusal {
     pub fn code(self) -> &'static str {
         match self {
             Self::NeedsApproval => "needs-approval",
+            Self::NeedsMove => "needs-move",
             Self::Failed => "failed",
         }
     }
@@ -41,9 +44,18 @@ pub fn is_on(_app: &AppHandle) -> bool {
 /// Turns it on or off in macOS, and looks at what came of it.
 #[cfg(target_os = "macos")]
 pub fn set(_app: &AppHandle, enabled: bool) -> Result<(), Refusal> {
-    let result = macos::set_login_item(enabled);
+    let in_disk_image = crate::updates::runs_from_a_disk_image();
+    let result = may_set(enabled, in_disk_image).and_then(|()| macos::set_login_item(enabled));
     macos::is_on();
     result
+}
+
+#[cfg(target_os = "macos")]
+fn may_set(enabled: bool, in_disk_image: bool) -> Result<(), Refusal> {
+    match enabled && in_disk_image {
+        true => Err(Refusal::NeedsMove),
+        false => Ok(()),
+    }
 }
 
 /// What [`is_on`] last found, for the menu bar window, which asks often.
@@ -226,8 +238,17 @@ mod macos {
 
     #[cfg(test)]
     mod tests {
+        use super::super::may_set;
         use super::*;
         use objc2::runtime::AnyClass;
+
+        #[test]
+        fn is_not_turned_on_for_a_disk_image() {
+            assert_eq!(may_set(true, true), Err(Refusal::NeedsMove));
+            assert_eq!(may_set(true, false), Ok(()));
+            assert_eq!(may_set(false, true), Ok(()));
+            assert_eq!(may_set(false, false), Ok(()));
+        }
 
         #[test]
         fn says_what_macos_made_of_it() {

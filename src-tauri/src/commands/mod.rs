@@ -141,12 +141,8 @@ pub fn shortcuts_initialized(app: &AppHandle) -> bool {
 #[specta::specta]
 #[tauri::command]
 pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
-    // It only counts once Parrot is where it stays.
-    if crate::updates::runs_from_a_disk_image() {
-        return Ok(());
-    }
     let mut settings = crate::settings::get_settings(&app);
-    if !finishes_setup(&mut settings) {
+    if !finishes_setup(&mut settings, crate::updates::runs_from_a_disk_image()) {
         return Ok(());
     }
     crate::settings::write_settings(&app, settings);
@@ -158,9 +154,10 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
 }
 
 /// `false` if setup was finished before: it can come back for a missing permission,
-/// and Auto-launch is the user's choice by then.
-fn finishes_setup(settings: &mut AppSettings) -> bool {
-    !std::mem::replace(&mut settings.onboarding_completed, true)
+/// and Auto-launch is the user's choice by then. On a disk image it doesn't count: it
+/// will once Parrot is where it stays.
+fn finishes_setup(settings: &mut AppSettings, in_disk_image: bool) -> bool {
+    !in_disk_image && !std::mem::replace(&mut settings.onboarding_completed, true)
 }
 
 #[cfg(test)]
@@ -172,7 +169,16 @@ mod tests {
     fn only_the_first_setup_turns_auto_launch_on() {
         let mut settings = get_default_settings();
         assert!(!settings.autostart_enabled);
-        assert!(finishes_setup(&mut settings));
-        assert!(!finishes_setup(&mut settings));
+        assert!(finishes_setup(&mut settings, false));
+        assert!(!finishes_setup(&mut settings, false));
+    }
+
+    #[test]
+    fn setup_on_a_disk_image_does_not_count() {
+        let mut settings = get_default_settings();
+        assert!(!finishes_setup(&mut settings, true));
+        assert!(!settings.onboarding_completed);
+        // Moved to Applications, it is the first one.
+        assert!(finishes_setup(&mut settings, false));
     }
 }

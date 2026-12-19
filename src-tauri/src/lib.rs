@@ -865,6 +865,7 @@ pub fn run(mut cli_args: CliArgs) {
             updates::get_update_status,
             updates::install_update,
             updates::set_unsaved_input,
+            updates::runs_from_a_disk_image,
             show_main_window_command,
             commands::cancel_operation,
             commands::is_update_checks_locked,

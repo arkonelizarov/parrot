@@ -8,7 +8,7 @@
 
 Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk, and the text appears where your cursor is. Speech is recognized on the Mac itself.
 
-### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip)
+### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.dmg)
 
 <img src="docs/screenshot.png" width="460" alt="The Parrot window: three shortcuts for dictation, an instruction for AI and a translation to English, and a few settings below">
 
@@ -30,7 +30,7 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 ## Get started
 
-1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip), move it to Applications and open it.
+1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.dmg), open it and drag Parrot to Applications. Then open Parrot there.
 2. Allow the microphone, so Parrot can hear you, and Accessibility, so it can type into other apps. Let it download its speech model, about 250 MB.
 3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
 4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.

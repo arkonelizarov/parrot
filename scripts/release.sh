@@ -53,7 +53,12 @@ CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
 mv "$BUILT" "$APP"
 scripts/notarize.sh "$APP"
 
-# The same name every time: the README links to the latest one.
+# What people download. The same name every time: the README links to the latest one.
+DMG=src-tauri/target/release/bundle/Parrot.dmg
+rm -f "$DMG"
+scripts/dmg/dmg.sh "$APP" "$DMG"
+
+# What Parrot up to 0.5.1 was downloaded as, and scripts/update.sh still takes.
 ZIP=src-tauri/target/release/bundle/Parrot.zip
 rm -f "$ZIP"
 # Without --norsrc the archive gets "._" files, and the signature is broken after
@@ -67,5 +72,5 @@ xcrun stapler validate -q "$WORK/unzipped/Parrot.app"
 OUT=$(dirname "$ZIP")
 scripts/update-feed.sh "$APP" "$VERSION" "$NOTES" "https://github.com/$REPO/releases/download/$TAG" "$OUT"
 
-gh release create "$TAG" "$ZIP" "$OUT/Parrot.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
+gh release create "$TAG" "$DMG" "$ZIP" "$OUT/Parrot.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
   --title "Parrot $VERSION" --notes-file "$NOTES"

@@ -98,7 +98,15 @@ Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Ca
 scripts/release.sh notes.md
 ```
 
-If the libraries changed, run `bun run licenses` first: the app ships their license texts. The script builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
+If the libraries changed, run `bun run licenses` first: the app ships their license texts. The script builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub. The same app is in every file of a release:
+
+- `Parrot.dmg` is what people download: they open it and drag Parrot to Applications. `scripts/dmg` makes it, and is the same for all Superdone apps, so don't change it here. The image itself isn't signed, only the app in it.
+- `Parrot.app.tar.gz` and `latest.json` are what installed copies update from (`scripts/update-feed.sh`). They look for these names.
+- `Parrot.zip` is for `scripts/update.sh`.
+
+Opened right from the image, Parrot asks to be moved to Applications. Until then it asks for no permissions, doesn't turn Auto-launch on and doesn't update itself.
+
+The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
 
 ## Icons
 

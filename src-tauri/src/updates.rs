@@ -373,9 +373,13 @@ fn needs_move() -> bool {
 
 /// Whether Parrot was opened right from the disk image it came in, or from the place
 /// where macOS puts a download that was never moved. Both can only be read.
-#[cfg(target_os = "macos")]
+#[tauri::command]
+#[specta::specta]
 pub fn runs_from_a_disk_image() -> bool {
-    std::env::current_exe().is_ok_and(|binary| is_on_a_read_only_disk(&binary))
+    #[cfg(target_os = "macos")]
+    return std::env::current_exe().is_ok_and(|binary| is_on_a_read_only_disk(&binary));
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 #[cfg(target_os = "macos")]
@@ -392,11 +396,6 @@ fn is_on_a_read_only_disk(path: &Path) -> bool {
     // SAFETY: it succeeded, so `disk` is filled in.
     let flags = unsafe { disk.assume_init() }.f_flags;
     flags & libc::MNT_RDONLY as u32 != 0
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn runs_from_a_disk_image() -> bool {
-    false
 }
 
 /// Parrot.app for Parrot.app/Contents/MacOS/Parrot

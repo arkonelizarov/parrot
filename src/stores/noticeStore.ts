@@ -46,6 +46,8 @@ interface NoticeStore {
   initialized: boolean;
   initialize: () => Promise<void>;
   notify: (options: NotifyOptions) => void;
+  /** Pops a backend notice up that came before there was a window. */
+  popUp: (source: NoticeSource) => void;
   openPanel: () => void;
   /** Takes everything off screen. Kept notices wait in the footer. */
   hide: () => void;
@@ -113,6 +115,9 @@ export const useNoticeStore = create<NoticeStore>()((set, get) => ({
         toasts: panelOpen ? toasts : [...new Set([...toasts, id])],
       };
     }),
+
+  popUp: (source) =>
+    set(({ toasts }) => ({ toasts: [...new Set([...toasts, source])] })),
 
   openPanel: () => set({ panelOpen: true, toasts: [] }),
 

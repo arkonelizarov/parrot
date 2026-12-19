@@ -30,12 +30,14 @@ const Step: React.FC<{
 
 /**
  * What dictation needs, on one screen: the permissions and the model. Shown on
- * first run, and again if a permission is taken away.
+ * first run, and again if a permission is taken away. On the disk image Parrot
+ * came in, it asks for no permission, only to be moved.
  */
 export const SetupScreen: React.FC<{
   permissions: Permissions;
+  inDiskImage: boolean;
   onDone: () => void;
-}> = ({ permissions, onDone }) => {
+}> = ({ permissions, inDiskImage, onDone }) => {
   const { t } = useTranslation();
   const model = useModelChoice();
   const initialized = useModelStore((s) => s.initialized);
@@ -64,16 +66,17 @@ export const SetupScreen: React.FC<{
     status: Permissions["microphone"],
     request: () => Promise<void>,
     label: string,
-  ) => (
-    <Button
-      size="sm"
-      className="shrink-0"
-      variant={status === "waiting" ? "secondary" : "primary"}
-      onClick={() => void request()}
-    >
-      {label}
-    </Button>
-  );
+  ) =>
+    !inDiskImage && (
+      <Button
+        size="sm"
+        className="shrink-0"
+        variant={status === "waiting" ? "secondary" : "primary"}
+        onClick={() => void request()}
+      >
+        {label}
+      </Button>
+    );
 
   if (renamed === null) return null;
 
@@ -82,10 +85,22 @@ export const SetupScreen: React.FC<{
       <div className="flex flex-1 flex-col items-center justify-center">
         <AppIcon size={64} />
         <h1 className="mt-[16px] text-center text-xl font-semibold leading-[1.25]">
-          {t(renamed ? "app.setup.renamedTitle" : "app.setup.title")}
+          {t(
+            inDiskImage
+              ? "errors.moveToApplicationsTitle"
+              : renamed
+                ? "app.setup.renamedTitle"
+                : "app.setup.title",
+          )}
         </h1>
         <p className="mt-[6px] text-center text-sm leading-[1.4] text-ink-2">
-          {t(renamed ? "app.setup.renamedDetail" : "app.setup.detail")}
+          {t(
+            inDiskImage
+              ? "app.setup.moveDetail"
+              : renamed
+                ? "app.setup.renamedDetail"
+                : "app.setup.detail",
+          )}
         </p>
         <ul className="mt-[22px] w-full divide-y divide-line rounded-[10px] border border-line bg-card">
           <Step

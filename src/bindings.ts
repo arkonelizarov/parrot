@@ -253,6 +253,13 @@ async isJustRenamed() : Promise<boolean> {
     return await TAURI_INVOKE("is_just_renamed");
 },
 /**
+ * Whether Parrot was opened right from the disk image it came in, or from the place
+ * where macOS puts a download that was never moved. Both can only be read.
+ */
+async runsFromADiskImage() : Promise<boolean> {
+    return await TAURI_INVOKE("runs_from_a_disk_image");
+},
+/**
  * Finishes the move once the user is there, because macOS may ask them for the
  * password of the Mac before it hands over the AI key.
  */
