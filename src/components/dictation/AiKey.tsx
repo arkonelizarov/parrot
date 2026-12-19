@@ -4,6 +4,7 @@ import { commands } from "@/bindings";
 import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { useSettings } from "@/hooks/useSettings";
+import { useUnsavedInput } from "@/hooks/useUnsavedInput";
 import { useSettingsStore } from "@/stores/settingsStore";
 
 const ERRORS: Record<string, string> = {
@@ -25,6 +26,7 @@ export const AiKey: React.FC = () => {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useUnsavedInput(key !== "");
   // Such as one that couldn't be deleted.
   const [unused, setUnused] = useState(false);
   const enabled = getSetting("post_process_enabled") ?? false;

@@ -50,7 +50,7 @@ use windows as platform;
 #[cfg(target_os = "macos")]
 mod borrowed;
 #[cfg(target_os = "macos")]
-pub use borrowed::borrow_clipboard;
+pub use borrowed::{borrow_clipboard, take_clipboard};
 
 /// How long after the *last* observed read the transcript stays on the
 /// clipboard before restoring. Covers applications that read the clipboard

@@ -47,6 +47,8 @@ pub enum NoticeSource {
     HistoryCleanup,
     /// The Keychain didn't take over an older key.
     AiKey,
+    /// Parrot runs from where it can't stay.
+    Place,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -72,6 +74,7 @@ pub enum NoticeCode {
     HistoryNotSaved,
     HistoryNotDeleted,
     AiKeyNotInKeychain,
+    MoveToApplications,
 }
 
 impl NoticeCode {
@@ -96,7 +99,8 @@ impl NoticeCode {
             | Self::SettingsReset
             | Self::HistoryReset
             | Self::HistoryNotSaved
-            | Self::AiKeyNotInKeychain => NoticeLevel::Warning,
+            | Self::AiKeyNotInKeychain
+            | Self::MoveToApplications => NoticeLevel::Warning,
         }
     }
 
@@ -123,6 +127,7 @@ impl NoticeCode {
             Self::HistoryNotSaved => &strings.history_not_saved_title,
             Self::HistoryNotDeleted => &strings.history_not_deleted_title,
             Self::AiKeyNotInKeychain => &strings.ai_key_not_in_keychain_title,
+            Self::MoveToApplications => &strings.move_to_applications_title,
         }
     }
 }

@@ -196,6 +196,15 @@ fn set_aside(db_path: &Path) -> Result<PathBuf> {
         .find(|aside| aside.symlink_metadata().is_err())
         .ok_or_else(|| anyhow!("no name is free"))?;
     fs::rename(db_path, &aside)?;
+    // Its time starts now: the last dictation may be older than History keeps any, and
+    // then the only copy would be gone at once.
+    if let Err(e) = fs::OpenOptions::new()
+        .append(true)
+        .open(&aside)
+        .and_then(|file| file.set_modified(SystemTime::now()))
+    {
+        warn!("Failed to date {}: {e}", aside.display());
+    }
     for suffix in SIDE_FILES {
         match fs::rename(with_suffix(db_path, suffix), with_suffix(&aside, suffix)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -250,6 +259,16 @@ fn delete_damaged_copies(db_path: &Path, is_old: impl Fn(SystemTime) -> bool) ->
     }
 }
 
+/// What a failed check means. A page that the disk didn't give is a finding like any
+/// other for SQLite, but says nothing about the file: "… error code=10".
+fn code_of_check(finding: &str) -> i32 {
+    finding
+        .split_once("error code=")
+        .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit))
+        .and_then(|digits| digits.collect::<String>().parse().ok())
+        .unwrap_or(rusqlite::ffi::SQLITE_CORRUPT)
+}
+
 /// Opens the database and brings it up to date. Returns how many recordings a new
 /// history took in.
 fn prepare_database(path: &Path, recordings_dir: &Path) -> Result<usize> {
@@ -257,7 +276,7 @@ fn prepare_database(path: &Path, recordings_dir: &Path) -> Result<usize> {
     let found: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
     if found != "ok" {
         return Err(rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+            rusqlite::ffi::Error::new(code_of_check(&found)),
             Some(found),
         )
         .into());
@@ -839,7 +858,13 @@ impl HistoryManager {
         let conn = self.get_connection()?;
         let now = Utc::now().timestamp();
         let old = old_entries(&conn, period, settings.history_limit, now)?;
-        let deleted = self.delete_entries_and_files(&old)?.len();
+        let deleted = self.delete_entries_and_files(&old)?;
+        for id in &deleted {
+            if let Err(e) = (HistoryUpdatePayload::Deleted { id: *id }).emit(&self.app_handle) {
+                error!("Failed to emit history-updated event: {e}");
+            }
+        }
+        let deleted = deleted.len();
         if deleted > 0 {
             debug!("Deleted {deleted} old history entries");
             crate::tray::update_tray_menu(&self.app_handle);
@@ -1361,6 +1386,41 @@ mod tests {
         assert_eq!(blocked.open(), HistoryHealth::Unavailable);
         assert!(blocked.db().is_dir() && blocked.recordings().join("handy-1.wav").exists());
         assert_eq!(data.entries().len(), 1);
+    }
+
+    #[test]
+    fn a_disk_that_fails_is_not_a_damaged_history() {
+        let failure = |finding: &str| {
+            is_damage(
+                &rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(code_of_check(finding)),
+                    None,
+                )
+                .into(),
+            )
+        };
+        assert!(!failure(
+            "Tree 4 page 9: unable to get the page. error code=10"
+        ));
+        assert!(!failure(
+            "Tree 4 page 9: unable to get the page. error code=266"
+        ));
+        assert!(failure(
+            "Tree 4 page 9: unable to get the page. error code=11"
+        ));
+        assert!(failure("Page 7: never used"));
+    }
+
+    #[test]
+    fn an_old_history_is_not_deleted_right_after_it_was_set_aside() {
+        let data = Data::with(&[]);
+        fs::write(data.db(), "damaged").unwrap();
+        let long_ago = SystemTime::now() - Duration::from_secs(1_000_000);
+        let file = fs::OpenOptions::new().append(true).open(data.db());
+        file.unwrap().set_modified(long_ago).unwrap();
+        let aside = set_aside(&data.db()).unwrap();
+        delete_damaged_copies(&data.db(), |at| at <= long_ago).unwrap();
+        assert!(aside.exists());
     }
 
     #[test]

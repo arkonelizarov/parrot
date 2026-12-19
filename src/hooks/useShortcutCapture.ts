@@ -22,7 +22,10 @@ const NAMES: Record<string, string> = {
 };
 
 const isDelete = (binding: string) =>
-  ["delete", "backspace", "forwarddelete"].includes(binding.toLowerCase());
+  // macOS reports fn together with a forward delete.
+  ["delete", "backspace", "forwarddelete"].includes(
+    binding.toLowerCase().replace(/^fn\+/, ""),
+  );
 
 interface HandyKeysEvent {
   modifiers: string[];

@@ -483,6 +483,15 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     utils::create_recording_overlay(app_handle);
     settings::report_problems(app_handle);
     history_manager.watch();
+    if updates::runs_from_a_disk_image() {
+        notices::raise(
+            app_handle,
+            notices::Notice::new(
+                notices::NoticeCode::MoveToApplications,
+                notices::NoticeSource::Place,
+            ),
+        );
+    }
 }
 
 #[tauri::command]
@@ -855,6 +864,7 @@ pub fn run(mut cli_args: CliArgs) {
             secure_input::get_secure_input_status,
             updates::get_update_status,
             updates::install_update,
+            updates::set_unsaved_input,
             show_main_window_command,
             commands::cancel_operation,
             commands::is_update_checks_locked,

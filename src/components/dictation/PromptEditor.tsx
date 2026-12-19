@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type AiPrompt } from "@/bindings";
 import { Button } from "@/components/ui/Button";
+import { useUnsavedInput } from "@/hooks/useUnsavedInput";
 import { useSettingsStore } from "@/stores/settingsStore";
 
 interface PromptEditorProps {
@@ -22,6 +23,8 @@ export const PromptEditor: React.FC<PromptEditorProps> = ({
   const [prompt, setPrompt] = useState<AiPrompt | null>(null);
   const [text, setText] = useState("");
   const [failed, setFailed] = useState<"load" | "save" | null>(null);
+
+  useUnsavedInput(prompt !== null && text !== prompt.text);
 
   useEffect(() => {
     void commands.getAiPrompt(id).then((result) => {

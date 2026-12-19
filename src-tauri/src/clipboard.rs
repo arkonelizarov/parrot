@@ -83,10 +83,20 @@ fn paste_via_clipboard(
     paste_delay_ms: u64,
     _paste_delay_after_ms: u64,
 ) -> Result<(), String> {
-    let borrowed = crate::paste_tx::borrow_clipboard(text)?;
+    // The text stays on the clipboard then, so there is nothing to save or give back.
+    let keeps_text =
+        get_settings(app_handle).clipboard_handling == ClipboardHandling::CopyToClipboard;
+    let borrowed = if keeps_text {
+        crate::paste_tx::take_clipboard(text)?;
+        None
+    } else {
+        Some(crate::paste_tx::borrow_clipboard(text)?)
+    };
     std::thread::sleep(Duration::from_millis(paste_delay_ms));
     let result = send_paste_keys(app_handle, *paste_method);
-    borrowed.give_back_later();
+    if let Some(borrowed) = borrowed {
+        borrowed.give_back_later();
+    }
     result
 }
 

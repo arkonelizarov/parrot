@@ -236,6 +236,9 @@ async setAiKey(apiKey: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async setUnsavedInput(unsaved: boolean) : Promise<void> {
+    await TAURI_INVOKE("set_unsaved_input", { unsaved });
+},
 /**
  * Whether a key is kept that the two shortcuts don't use, such as one that couldn't
  * be deleted.
@@ -1125,7 +1128,7 @@ export type AfterRename = { auto_launch: boolean; ai_key: boolean }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved" | "HistoryReset" | "HistoryUnavailable" | "HistoryNotSaved" | "HistoryNotDeleted" | "AiKeyNotInKeychain"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved" | "HistoryReset" | "HistoryUnavailable" | "HistoryNotSaved" | "HistoryNotDeleted" | "AiKeyNotInKeychain" | "MoveToApplications"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1140,7 +1143,7 @@ export type NoticeLevel =
  * overlay: a file job finishes while the user is doing something else, and
  * `Model` is a switch the user made in Settings or the tray.
  */
-export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving" | "history" | "historyentry" | "historycleanup" | "aikey"
+export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving" | "history" | "historyentry" | "historycleanup" | "aikey" | "place"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

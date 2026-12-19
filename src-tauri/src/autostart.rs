@@ -56,9 +56,14 @@ pub fn was_on() -> bool {
 /// Settings. Only what older versions did another way is done the new way.
 #[cfg(target_os = "macos")]
 pub fn settle(app: &AppHandle) {
+    if crate::updates::runs_from_a_disk_image() {
+        macos::is_on();
+        return;
+    }
     let had_agent = macos::remove_plugin_launch_agent(app);
+    let to_add = crate::renamed::claim_auto_launch(app) || had_agent;
     let wanted = settings::get_settings(app).autostart_enabled;
-    let change = match (settings::were_reset(app), had_agent && wanted) {
+    let change = match (settings::were_reset(app), to_add && wanted) {
         // Nobody knows whether it was on, and the user is told that it's off.
         (true, _) => Some(false),
         (false, true) => Some(true),

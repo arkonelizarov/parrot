@@ -86,6 +86,12 @@ impl Loan {
 /// takes a dictation for what the user had copied.
 static LOAN: Mutex<Option<Loan>> = Mutex::new(None);
 
+/// Puts `text` on the clipboard for good.
+pub fn take_clipboard(text: &str) -> Result<(), String> {
+    *LOAN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    write_concealed(&NSPasteboard::generalPasteboard(), text).map(|_| ())
+}
+
 /// Puts `text` on the clipboard, marked so that clipboard managers don't keep it.
 pub fn borrow_clipboard(text: &str) -> Result<Borrowed, String> {
     let pasteboard = NSPasteboard::generalPasteboard();

@@ -15,7 +15,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
 
 ## Architecture
 
@@ -55,7 +55,7 @@ flowchart LR
 | `recordings/`         | WAV           | `managers/history.rs` |
 | `models/`             | GGUF and JSON | `managers/model.rs`   |
 
-Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default. A damaged history is kept as `history.damaged-1.db` until its time is up or someone presses Delete all, and the new one lists the recordings that are still there, without their texts. Time Machine backs all of this up, along with the Keychain.
+Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default. A damaged history is kept as `history.damaged-1.db` until someone presses Delete all, or until its time is up if Keep is set to a period, and the new one lists the recordings that are still there, without their texts. Time Machine backs all of this up, along with the Keychain.
 
 **Network.** GitHub for updates, while Auto-update is on. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
 

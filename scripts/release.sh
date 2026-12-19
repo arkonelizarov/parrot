@@ -48,6 +48,7 @@ trap clean_up EXIT
 trap 'exit 1' INT TERM HUP
 
 bun install --frozen-lockfile
+bun run check:licenses
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
 mv "$BUILT" "$APP"
 scripts/notarize.sh "$APP"

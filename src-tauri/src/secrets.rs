@@ -231,7 +231,14 @@ pub fn set_ai_key(app: &AppHandle, provider_id: &str, key: &str) -> Result<(), S
     settings
         .post_process_api_keys
         .insert(provider_id.to_string(), in_settings.to_string());
+    let all_moved = settings
+        .post_process_api_keys
+        .values()
+        .all(String::is_empty);
     settings::write_settings(app, settings);
+    if all_moved {
+        notices::clear(app, NoticeSource::AiKey);
+    }
     Ok(())
 }
 

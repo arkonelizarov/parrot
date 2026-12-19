@@ -6,7 +6,7 @@
 
 #[cfg(target_os = "macos")]
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -280,7 +280,17 @@ fn window_is_in_use(app: &AppHandle) -> bool {
     if crate::menu_window::is_open() && idle::of_the_mac() < UNTOUCHED {
         return true;
     }
-    main_window_is_open(app) && idle::of_the_main_window() < UNTOUCHED
+    main_window_is_open(app)
+        && (UNSAVED_INPUT.load(Ordering::SeqCst) || idle::of_the_main_window() < UNTOUCHED)
+}
+
+/// Whether something was typed into the main window that a restart would lose.
+static UNSAVED_INPUT: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_unsaved_input(unsaved: bool) {
+    UNSAVED_INPUT.store(unsaved, Ordering::SeqCst);
 }
 
 /// How long ago something was last done.
@@ -358,6 +368,34 @@ fn needs_move() -> bool {
 
 #[cfg(not(target_os = "macos"))]
 fn needs_move() -> bool {
+    false
+}
+
+/// Whether Parrot was opened right from the disk image it came in, or from the place
+/// where macOS puts a download that was never moved. Both can only be read.
+#[cfg(target_os = "macos")]
+pub fn runs_from_a_disk_image() -> bool {
+    std::env::current_exe().is_ok_and(|binary| is_on_a_read_only_disk(&binary))
+}
+
+#[cfg(target_os = "macos")]
+fn is_on_a_read_only_disk(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let mut disk = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: the string ends with a zero, and `disk` has room for what is written.
+    if unsafe { libc::statfs(path.as_ptr(), disk.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    // SAFETY: it succeeded, so `disk` is filled in.
+    let flags = unsafe { disk.assume_init() }.f_flags;
+    flags & libc::MNT_RDONLY as u32 != 0
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn runs_from_a_disk_image() -> bool {
     false
 }
 
@@ -1004,6 +1042,16 @@ mod tests {
         assert!(is_due(Some(now - CHECK_EVERY), now));
         // The clock was set back.
         assert!(is_due(Some(now + CHECK_EVERY), now));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn knows_a_disk_that_can_only_be_read() {
+        // macOS itself is on one.
+        assert!(is_on_a_read_only_disk(Path::new("/System")));
+        let folder = tempfile::tempdir().unwrap();
+        assert!(!is_on_a_read_only_disk(folder.path()));
+        assert!(!is_on_a_read_only_disk(&folder.path().join("missing")));
     }
 
     #[test]

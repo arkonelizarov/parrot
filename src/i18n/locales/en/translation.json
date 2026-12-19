@@ -222,6 +222,7 @@
     "postProcessFailed": "The AI didn't answer. Try again later.",
     "aiKeyRejectedTitle": "Bad API Key · Plain Text Pasted",
     "aiKeyRejected": "Check the API key in Parrot.",
+    "moveToApplicationsTitle": "Move Parrot to Applications.",
     "aiKeyNotInKeychainTitle": "AI Key Not in Keychain",
     "aiKeyNotInKeychain": "macOS didn't let Parrot move it there, so it's still in the settings file. Parrot tries again at every start. You can also remove the key and paste it again.",
     "aiOfflineTitle": "No Internet · Plain Text Pasted",

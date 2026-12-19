@@ -55,6 +55,7 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.aiKeyRejectedTitle",
     explanation: (t) => t("errors.aiKeyRejected"),
   },
+  MoveToApplications: { title: "errors.moveToApplicationsTitle" },
   AiKeyNotInKeychain: {
     title: "errors.aiKeyNotInKeychainTitle",
     explanation: (t) => t("errors.aiKeyNotInKeychain"),

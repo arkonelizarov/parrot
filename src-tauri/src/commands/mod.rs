@@ -141,6 +141,10 @@ pub fn shortcuts_initialized(app: &AppHandle) -> bool {
 #[specta::specta]
 #[tauri::command]
 pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
+    // It only counts once Parrot is where it stays.
+    if crate::updates::runs_from_a_disk_image() {
+        return Ok(());
+    }
     let mut settings = crate::settings::get_settings(&app);
     if !finishes_setup(&mut settings) {
         return Ok(());
