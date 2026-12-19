@@ -31,23 +31,23 @@ struct Content {
 
 impl SettingsFile {
     pub fn open(path: PathBuf) -> Self {
+        let mut may_write = true;
         let (values, damaged) = match read(&path) {
-            Ok(values) => (values.unwrap_or_default(), false),
+            Ok(Some(values)) => (values, false),
+            // Without new settings, what the last start set aside still counts.
+            Ok(None) => (Map::new(), aside(&path, 1).symlink_metadata().is_ok()),
             Err(e) => {
                 warn!("The settings file is damaged: {e}");
+                match set_aside(&path) {
+                    Ok(kept) => info!("The damaged settings are in {}", kept.display()),
+                    Err(e) => {
+                        warn!("Could not set the damaged settings aside: {e}");
+                        may_write = false;
+                    }
+                }
                 (Map::new(), true)
             }
         };
-        let mut may_write = true;
-        if damaged {
-            match set_aside(&path) {
-                Ok(kept) => info!("The damaged settings are in {}", kept.display()),
-                Err(e) => {
-                    warn!("Could not set the damaged settings aside: {e}");
-                    may_write = false;
-                }
-            }
-        }
         Self {
             path,
             damaged,
@@ -67,6 +67,11 @@ impl SettingsFile {
     /// Whether a damaged file was moved out of the way.
     pub fn was_set_aside(&self) -> bool {
         self.damaged && self.lock().may_write
+    }
+
+    /// Whether the file has the settings that hold now.
+    pub fn is_saved(&self) -> bool {
+        self.lock().saved
     }
 
     fn lock(&self) -> MutexGuard<'_, Content> {
@@ -118,10 +123,14 @@ fn read(path: &Path) -> io::Result<Option<Map<String, Value>>> {
     Ok(Some(values))
 }
 
+fn aside(path: &Path, number: u32) -> PathBuf {
+    path.with_extension(format!("damaged-{number}.json"))
+}
+
 /// Never over one that was set aside before, and without the AI keys.
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let aside = (1..)
-        .map(|n| path.with_extension(format!("damaged-{n}.json")))
+        .map(|number| aside(path, number))
         .find(|aside| aside.symlink_metadata().is_err())
         .ok_or_else(|| io::Error::other("no name is free"))?;
     let bytes = fs::read(path)?;
@@ -284,6 +293,19 @@ mod tests {
             assert!(!SettingsFile::open(path.clone()).was_damaged());
         }
         assert_eq!(names(folder.path()).len(), damaged.len() + 1);
+    }
+
+    #[test]
+    fn a_damaged_file_counts_until_there_are_new_settings() {
+        let (_folder, path) = folder_and_path();
+        fs::write(&path, "{").unwrap();
+        assert!(SettingsFile::open(path.clone()).was_set_aside());
+        // That start couldn't write anything.
+        let next = SettingsFile::open(path.clone());
+        assert!(next.was_damaged() && next.was_set_aside() && !next.is_saved());
+        next.set(serde_json::json!({ "a": 1 })).unwrap();
+        assert!(next.is_saved());
+        assert!(!SettingsFile::open(path).was_damaged());
     }
 
     #[test]

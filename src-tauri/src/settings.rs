@@ -1174,24 +1174,28 @@ fn file(app: &AppHandle) -> State<'_, SettingsFile> {
 fn save(app: &AppHandle, settings: &AppSettings) {
     let value = serde_json::to_value(settings).expect("settings are JSON");
     match file(app).set(value) {
-        Ok(true) => notices::clear_matching(
-            app,
-            NoticeSource::Settings,
-            Some(NoticeCode::SettingsNotSaved),
-        ),
+        Ok(true) => notices::clear(app, NoticeSource::Saving),
         Ok(false) => {}
         Err(e) => {
             warn!("Could not save the settings: {e}");
-            notices::raise(
-                app,
-                Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Settings),
-            );
+            raise_not_saved(app);
         }
     }
 }
 
-/// Tells the user if their settings were lost. Once, when Parrot has started.
-pub fn report_damage(app: &AppHandle) {
+fn raise_not_saved(app: &AppHandle) {
+    notices::raise(
+        app,
+        Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Saving),
+    );
+}
+
+/// Tells the user if their settings were lost, or couldn't be saved while there was
+/// nowhere to say so yet. Once, when Parrot has started.
+pub fn report_problems(app: &AppHandle) {
+    if !file(app).is_saved() {
+        raise_not_saved(app);
+    }
     // If it's still there, the user is told that nothing can be saved.
     if file(app).was_set_aside() {
         notices::raise(

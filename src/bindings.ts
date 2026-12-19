@@ -1129,7 +1129,7 @@ export type NoticeLevel =
  * overlay: a file job finishes while the user is doing something else, and
  * `Model` is a switch the user made in Settings or the tray.
  */
-export type NoticeSource = "dictation" | "model" | "update" | "settings"
+export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

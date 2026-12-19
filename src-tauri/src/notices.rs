@@ -12,8 +12,9 @@ use crate::tray_i18n::TrayStrings;
 use log::warn;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_specta::Event;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -34,7 +35,10 @@ pub enum NoticeSource {
     Dictation,
     Model,
     Update,
+    /// The settings were lost.
     Settings,
+    /// The settings can't be written.
+    Saving,
 }
 
 /// The frontend maps each code to its text in `src/lib/notices.ts`.
@@ -135,11 +139,14 @@ pub struct NoticesChanged {
 
 /// The active notices, newest first.
 #[derive(Default)]
-pub struct NoticeStore(Mutex<Vec<Notice>>);
+pub struct NoticeStore {
+    active: Mutex<Vec<Notice>>,
+    events_ready: AtomicBool,
+}
 
 impl NoticeStore {
     fn lock(&self) -> MutexGuard<'_, Vec<Notice>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.active.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -164,8 +171,23 @@ fn headline(active: &[Notice]) -> Option<&Notice> {
         .or(active.first())
 }
 
-/// Sent under the store's lock, so the last event always matches the store.
-fn publish(app: &AppHandle, active: &[Notice], raised: Option<Notice>) {
+/// Call once the events are mounted. tauri-specta panics on one that is sent before.
+pub fn events_are_ready<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<NoticeStore>()
+        .events_ready
+        .store(true, Ordering::Release);
+}
+
+/// Sent under the store's lock, so the last event always matches the store. Before
+/// the events are ready there is no window either, and a new one asks for the notices.
+fn publish<R: Runtime>(app: &AppHandle<R>, active: &[Notice], raised: Option<Notice>) {
+    if !app
+        .state::<NoticeStore>()
+        .events_ready
+        .load(Ordering::Acquire)
+    {
+        return;
+    }
     let event = NoticesChanged {
         notices: active.to_vec(),
         raised,
@@ -187,13 +209,15 @@ pub fn raise(app: &AppHandle, notice: Notice) {
 /// [`raise`] for a failure that isn't the session on the overlay, such as a
 /// late paste from an earlier one.
 pub fn raise_without_overlay(app: &AppHandle, notice: Notice) {
-    {
-        let store = app.state::<NoticeStore>();
-        let mut active = store.lock();
-        insert(&mut active, notice.clone());
-        publish(app, &active, Some(notice));
-    }
+    add(app, notice);
     tray::refresh_tray_icon(app);
+}
+
+fn add<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
+    let store = app.state::<NoticeStore>();
+    let mut active = store.lock();
+    insert(&mut active, notice.clone());
+    publish(app, &active, Some(notice));
 }
 
 /// Call when `source` next succeeds, before raising anything about that run.
@@ -270,6 +294,27 @@ mod tests {
                 update(NoticeCode::UpdateFailed),
             ]
         );
+    }
+
+    /// The settings are read, and may fail to be written, before `setup` runs.
+    #[test]
+    fn a_notice_raised_before_the_events_are_ready_is_kept() {
+        let app = tauri::test::mock_app();
+        app.manage(NoticeStore::default());
+        let not_saved = Notice::new(NoticeCode::SettingsNotSaved, NoticeSource::Saving);
+        add(app.handle(), not_saved.clone());
+        assert_eq!(*app.state::<NoticeStore>().lock(), [not_saved.clone()]);
+
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(tauri_specta::collect_events![NoticesChanged])
+            .mount_events(&app);
+        events_are_ready(app.handle());
+        let (sent, received) = std::sync::mpsc::channel();
+        NoticesChanged::listen(app.handle(), move |event| {
+            sent.send(event.payload).unwrap();
+        });
+        add(app.handle(), not_saved.clone());
+        assert_eq!(received.try_recv().unwrap().raised, Some(not_saved));
     }
 
     #[test]

@@ -485,7 +485,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
-    settings::report_damage(app_handle);
+    settings::report_problems(app_handle);
 }
 
 #[tauri::command]
@@ -1052,6 +1052,7 @@ pub fn run(mut cli_args: CliArgs) {
             system_languages::log_system_languages();
 
             specta_builder.mount_events(app);
+            notices::events_are_ready(app.handle());
 
             // Headless one-shot path (`--transcribe-file` / `--list-devices` /
             // `--list-models`): initialize only what transcription needs — the
