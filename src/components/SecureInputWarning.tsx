@@ -91,14 +91,14 @@ const SecureInputWarning: React.FC = () => {
   return (
     <div className="w-full rounded-lg border border-transparent bg-warning-wash px-3 py-2.5">
       <div className="flex items-center gap-3">
-        <TriangleAlert className="h-5 w-5 shrink-0 text-warning" />
+        <TriangleAlert className="h-5 w-5 shrink-0 text-warning-ink" />
         <p className="min-w-0 flex-1 text-sm font-medium leading-5">
           {message}
         </p>
         <div className="flex shrink-0 items-center gap-1">
           <button
             onClick={() => openUrl(SECURE_INPUT_HELP_URL)}
-            className="cursor-pointer whitespace-nowrap rounded px-2 py-1.5 text-sm font-medium text-text hover:text-warning focus:outline-none focus:ring-1 focus:ring-warning"
+            className="cursor-pointer whitespace-nowrap rounded px-2 py-1.5 text-sm font-medium text-text hover:text-warning-ink focus:outline-none focus:ring-1 focus:ring-warning"
           >
             <span className="flex items-center gap-1 border-b border-current leading-4">
               {t("secureInput.learnMore")}
@@ -108,7 +108,7 @@ const SecureInputWarning: React.FC = () => {
           <button
             onClick={() => setDismissed(true)}
             aria-label={t("secureInput.dismiss")}
-            className="cursor-pointer rounded p-1.5 text-ink-3 hover:bg-warning-wash hover:text-warning focus:outline-none focus:ring-1 focus:ring-warning"
+            className="cursor-pointer rounded p-1.5 text-ink-3 hover:bg-warning-wash hover:text-warning-ink focus:outline-none focus:ring-1 focus:ring-warning"
           >
             <X className="h-4 w-4" />
           </button>

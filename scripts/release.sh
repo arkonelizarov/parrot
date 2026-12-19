@@ -33,6 +33,9 @@ export APPLE_SIGNING_IDENTITY=${APPLE_SIGNING_IDENTITY:-$(security find-identity
 export RUSTFLAGS="--remap-path-prefix=$HOME=~"
 export CFLAGS="-ffile-prefix-map=$HOME=~" CXXFLAGS="-ffile-prefix-map=$HOME=~" OBJCFLAGS="-ffile-prefix-map=$HOME=~"
 
+# What turns a crash report into names and lines. Not in the app, which stays stripped.
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
+
 # Whatever happens, no second copy of the app stays behind for Spotlight or macOS to
 # find: the one to use is in Applications. Nothing looks into a folder named so.
 BUILT=src-tauri/target/release/bundle/macos/Parrot.app
@@ -50,6 +53,7 @@ trap 'exit 1' INT TERM HUP
 bun install --frozen-lockfile
 bun run check:licenses
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
+scripts/keep-symbols.sh "$BUILT" "$VERSION"
 mv "$BUILT" "$APP"
 scripts/notarize.sh "$APP"
 

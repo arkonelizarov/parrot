@@ -62,7 +62,7 @@ export const SetupScreen: React.FC<{
     void pickModel(models.find((m) => m.is_downloaded)?.id ?? FAST_MODEL);
   }, [initialized]);
 
-  const allow = (
+  const ask = (
     status: Permissions["microphone"],
     request: () => Promise<void>,
     label: string,
@@ -107,13 +107,13 @@ export const SetupScreen: React.FC<{
             title={t("app.microphone")}
             detail={t("app.setup.microphone")}
             done={permissions.microphone === "granted"}
-            action={allow(
+            action={ask(
               permissions.microphone,
               permissions.requestMicrophone,
               t(
                 permissions.microphoneAsked
                   ? "app.setup.openSettings"
-                  : "app.setup.allow",
+                  : "app.setup.continue",
               ),
             )}
           />
@@ -126,13 +126,13 @@ export const SetupScreen: React.FC<{
                   : "app.setup.accessibility",
               )}
               done={permissions.accessibility === "granted"}
-              action={allow(
+              action={ask(
                 permissions.accessibility,
                 () => {
                   setAccessibilityAsked(true);
                   return permissions.requestAccessibility();
                 },
-                t("app.setup.allow"),
+                t("app.setup.continue"),
               )}
             />
           )}

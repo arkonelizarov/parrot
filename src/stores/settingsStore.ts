@@ -23,9 +23,7 @@ const reportFailure = (key: string, error: unknown) => {
       title: i18n.t(
         reason === "needs-approval"
           ? "app.launchNeedsApproval"
-          : reason === "needs-move"
-            ? "errors.moveToApplicationsTitle"
-            : "app.launchFailed",
+          : "app.launchFailed",
       ),
     });
   else notify({ title: i18n.t("app.settingFailed"), detail: reason });

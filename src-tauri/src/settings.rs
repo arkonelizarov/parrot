@@ -440,6 +440,9 @@ pub struct AppSettings {
     pub start_hidden: bool,
     #[serde(default = "default_autostart_enabled")]
     pub autostart_enabled: bool,
+    /// What the user chose for it while Parrot was on the disk image it came in.
+    #[serde(default)]
+    pub autostart_in_disk_image: Option<bool>,
     #[serde(default = "default_update_checks_enabled")]
     pub update_checks_enabled: bool,
     /// Install a new release without being asked. Off, Parrot only offers it.
@@ -1054,6 +1057,7 @@ pub fn get_default_settings() -> AppSettings {
         sound_theme: default_sound_theme(),
         start_hidden: default_start_hidden(),
         autostart_enabled: default_autostart_enabled(),
+        autostart_in_disk_image: None,
         update_checks_enabled: default_update_checks_enabled(),
         auto_update: default_auto_update(),
         show_whats_new_on_update: default_show_whats_new_on_update(),

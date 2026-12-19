@@ -106,10 +106,14 @@ test("asks before a dictation is deleted", async ({ page }) => {
 
   await copy.press("Backspace");
   await question.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await question.getByRole("button", { name: "Cancel" }).click();
   await expect(question).toBeHidden();
   expect(await calls(page, "delete_history_entry")).toBe(0);
 
   await copy.press("Backspace");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await question.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText(ENTRY.transcription_text)).toBeHidden();
   expect(await calls(page, "delete_history_entry")).toBe(1);
@@ -172,12 +176,31 @@ test("asks to be moved off the disk image when the window opens", async ({
 test("asks for no permission on the disk image", async ({ page }) => {
   await open(page, { permissions: false, runs_from_a_disk_image: true });
   await expect(page.getByRole("heading", { name: MOVE })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
 });
 
 test("asks for permissions in Applications", async ({ page }) => {
   await open(page, { permissions: false });
-  await expect(page.getByRole("button", { name: "Allow" })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(2);
   await expect(page.getByText(MOVE)).toHaveCount(0);
+});
+
+test("every button is large enough to hit", async ({ page }) => {
+  await open(page, { has_unused_ai_key: true });
+  const small = () =>
+    page.locator("button:visible").evaluateAll((buttons) =>
+      buttons
+        .map((button) => ({
+          name: button.getAttribute("aria-label") ?? button.textContent,
+          size: button.getBoundingClientRect(),
+        }))
+        .filter(({ size }) => size.width < 20 || size.height < 20)
+        .map(({ name, size }) => `${name}: ${size.width}x${size.height}`),
+    );
+  await expect(page.getByRole("button", { name: "Auto-launch" })).toBeVisible();
+  expect(await small()).toEqual([]);
+  await page.getByText("History", { exact: true }).click();
+  await expect(page.getByText(ENTRY.transcription_text)).toBeVisible();
+  expect(await small()).toEqual([]);
 });

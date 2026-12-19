@@ -188,6 +188,23 @@ fn release_hidden_main_window(app: &AppHandle) {
     });
 }
 
+#[cfg(target_os = "macos")]
+const SETTINGS_ITEM: &str = "app-settings";
+
+/// Tauri's menu for a Mac app has all but Settings….
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::default(app)?;
+    if let Some(parrot) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        let title = tray_i18n::get_tray_translations(None).app_settings;
+        let settings = MenuItem::with_id(app, SETTINGS_ITEM, title, true, Some("Cmd+,"))?;
+        // After About and the line under it.
+        parrot.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+    }
+    Ok(menu)
+}
+
 /// Builds the main window, hidden.
 fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     updates::main_window_is_new();
@@ -987,7 +1004,14 @@ pub fn run(mut cli_args: CliArgs) {
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(tauri_nspanel::init());
+        builder = builder
+            .plugin(tauri_nspanel::init())
+            .menu(app_menu)
+            .on_menu_event(|app, event| {
+                if event.id() == SETTINGS_ITEM {
+                    show_main_window(app);
+                }
+            });
     }
 
     // Single-instance forwards CLI args to an already-running Handy and exits.

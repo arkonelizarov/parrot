@@ -109,12 +109,12 @@
       "accessibilityTitle": "Accessibility",
       "accessibility": "To type the text into other apps",
       "model": "Works without internet",
-      "allow": "Allow",
+      "continue": "Continue",
       "openSettings": "Open Settings",
       "done": "Start",
       "checkFailed": "Couldn't check the permissions",
       "requestFailed": "Couldn't ask for the permission",
-      "accessibilityStuck": "Turn Parrot on in the list. Not there? Reopen System Settings. Already on? Remove it with “–” and press Allow again"
+      "accessibilityStuck": "Turn Parrot on in the list. Not there? Reopen System Settings. Already on? Remove it with “–” and press Continue again"
     },
     "ai": {
       "placeholder": "Paste your AI API key",
@@ -145,6 +145,7 @@
   },
   "tray": {
     "settings": "Open Parrot",
+    "appSettings": "Settings…",
     "quit": "Quit",
     "cancel": "Cancel",
     "recent": "Click to copy",

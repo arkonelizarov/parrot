@@ -37,6 +37,8 @@
     "targets": "all",
     "resources": ["resources/**/*"],
     "license": "MIT",
+    "category": "Productivity",
+    "copyright": "Copyright © 2025 CJ Pais. Copyright © 2026 Parrot authors. MIT License.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

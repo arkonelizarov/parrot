@@ -145,7 +145,11 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
     if !finishes_setup(&mut settings, crate::updates::runs_from_a_disk_image()) {
         return Ok(());
     }
+    let turn_on = wants_auto_launch(&mut settings);
     crate::settings::write_settings(&app, settings);
+    if !turn_on {
+        return Ok(());
+    }
     // Setup is done either way, and the icon shows that it is off.
     if let Err(e) = crate::shortcut::change_autostart_setting(app, true) {
         log::warn!("Could not turn Auto-launch on after setup: {e}");
@@ -158,6 +162,11 @@ pub fn complete_onboarding(app: AppHandle) -> Result<(), String> {
 /// will once Parrot is where it stays.
 fn finishes_setup(settings: &mut AppSettings, in_disk_image: bool) -> bool {
     !in_disk_image && !std::mem::replace(&mut settings.onboarding_completed, true)
+}
+
+/// Not if it was turned off while Parrot was on the disk image.
+fn wants_auto_launch(settings: &mut AppSettings) -> bool {
+    settings.autostart_in_disk_image.take() != Some(false)
 }
 
 #[cfg(test)]
@@ -179,6 +188,15 @@ mod tests {
         assert!(!finishes_setup(&mut settings, true));
         assert!(!settings.onboarding_completed);
         // Moved to Applications, it is the first one.
+        assert!(wants_auto_launch(&mut settings));
         assert!(finishes_setup(&mut settings, false));
+    }
+
+    #[test]
+    fn auto_launch_turned_off_on_a_disk_image_stays_off() {
+        let mut settings = get_default_settings();
+        crate::autostart::remember(&mut settings, false, true);
+        assert!(!wants_auto_launch(&mut settings));
+        assert_eq!(settings.autostart_in_disk_image, None);
     }
 }

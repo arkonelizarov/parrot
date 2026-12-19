@@ -933,7 +933,11 @@ shortcut_activation?: ShortcutActivation;
  * Hold-or-toggle only: a press held at least this long is push-to-talk,
  * anything shorter is a tap that locks recording on.
  */
-hold_threshold_ms?: number; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; update_checks_enabled?: boolean; 
+hold_threshold_ms?: number; audio_feedback?: boolean; audio_feedback_volume?: number; sound_theme?: SoundTheme; start_hidden?: boolean; autostart_enabled?: boolean; 
+/**
+ * What the user chose for it while Parrot was on the disk image it came in.
+ */
+autostart_in_disk_image?: boolean | null; update_checks_enabled?: boolean; 
 /**
  * Install a new release without being asked. Off, Parrot only offers it.
  */

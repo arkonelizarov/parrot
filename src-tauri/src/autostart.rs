@@ -12,15 +12,13 @@ use tauri::AppHandle;
 #[cfg(not(target_os = "macos"))]
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::settings;
+use crate::settings::{self, AppSettings};
 
 /// Why Auto-launch isn't what the user asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     /// Only the user can allow it, in System Settings.
     NeedsApproval,
-    /// Parrot is still on the disk image it came in, and macOS would open that one.
-    NeedsMove,
     Failed,
 }
 
@@ -29,7 +27,6 @@ impl Refusal {
     pub fn code(self) -> &'static str {
         match self {
             Self::NeedsApproval => "needs-approval",
-            Self::NeedsMove => "needs-move",
             Self::Failed => "failed",
         }
     }
@@ -44,18 +41,15 @@ pub fn is_on(_app: &AppHandle) -> bool {
 /// Turns it on or off in macOS, and looks at what came of it.
 #[cfg(target_os = "macos")]
 pub fn set(_app: &AppHandle, enabled: bool) -> Result<(), Refusal> {
-    let in_disk_image = crate::updates::runs_from_a_disk_image();
-    let result = may_set(enabled, in_disk_image).and_then(|()| macos::set_login_item(enabled));
+    let result = macos::set_login_item(enabled);
     macos::is_on();
     result
 }
 
-#[cfg(target_os = "macos")]
-fn may_set(enabled: bool, in_disk_image: bool) -> Result<(), Refusal> {
-    match enabled && in_disk_image {
-        true => Err(Refusal::NeedsMove),
-        false => Ok(()),
-    }
+/// Saves what the user chose, and whether they chose it on the disk image.
+pub fn remember(settings: &mut AppSettings, enabled: bool, in_disk_image: bool) {
+    settings.autostart_enabled = enabled;
+    settings.autostart_in_disk_image = in_disk_image.then_some(enabled);
 }
 
 /// What [`is_on`] last found, for the menu bar window, which asks often.
@@ -74,19 +68,31 @@ pub fn settle(app: &AppHandle) {
     }
     let had_agent = macos::remove_plugin_launch_agent(app);
     let to_add = crate::renamed::claim_auto_launch(app) || had_agent;
-    let wanted = settings::get_settings(app).autostart_enabled;
-    let change = match (settings::were_reset(app), to_add && wanted) {
-        // Nobody knows whether it was on, and the user is told that it's off.
-        (true, _) => Some(false),
-        (false, true) => Some(true),
-        (false, false) => None,
-    };
-    if let Some(enabled) = change {
-        if let Err(e) = macos::set_login_item(enabled) {
+    let saved = settings::get_settings(app);
+    if let Some(enabled) = change_at_start(&saved, settings::were_reset(app), to_add) {
+        let result = macos::set_login_item(enabled);
+        if let Err(e) = result {
             log::warn!("Could not settle Auto-launch (enabled={enabled}): {e:?}");
+        }
+        // Otherwise the next start tries again.
+        if saved.autostart_in_disk_image == Some(true) && result != Err(Refusal::Failed) {
+            let mut settings = settings::get_settings(app);
+            settings.autostart_in_disk_image = None;
+            settings::write_settings(app, settings);
         }
     }
     macos::is_on();
+}
+
+#[cfg(target_os = "macos")]
+fn change_at_start(saved: &AppSettings, were_reset: bool, to_add: bool) -> Option<bool> {
+    if were_reset {
+        // Nobody knows whether it was on, and the user is told that it's off.
+        return Some(false);
+    }
+    // Turned on from the disk image, macOS may still open that one.
+    let moved = saved.autostart_in_disk_image == Some(true);
+    ((to_add || moved) && saved.autostart_enabled).then_some(true)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -169,33 +175,61 @@ mod macos {
         on
     }
 
-    /// Register or unregister the app as a login item, skipping the call when
-    /// the service is already in the requested state (unregistering a
-    /// never-registered service returns an error otherwise).
+    /// Opening Parrot at login, as macOS keeps it.
+    trait LoginItem {
+        fn status(&self) -> SMAppServiceStatus;
+        fn register(&self) -> Result<(), String>;
+        fn unregister(&self) -> Result<(), String>;
+    }
+
+    impl LoginItem for SMAppService {
+        fn status(&self) -> SMAppServiceStatus {
+            // SAFETY: no arguments, it only asks macOS.
+            unsafe { self.status() }
+        }
+
+        fn register(&self) -> Result<(), String> {
+            // SAFETY: the service is the app's own, and the error comes back as a `Result`.
+            unsafe { self.registerAndReturnError() }.map_err(|e| e.to_string())
+        }
+
+        fn unregister(&self) -> Result<(), String> {
+            // SAFETY: as above.
+            unsafe { self.unregisterAndReturnError() }.map_err(|e| e.to_string())
+        }
+    }
+
     pub fn set_login_item(enabled: bool) -> Result<(), Refusal> {
-        // SAFETY: no arguments, and `service` is kept for as long as it's used.
-        let service = unsafe { SMAppService::mainAppService() };
-        // SAFETY: as above, it only asks macOS.
-        let status = || unsafe { service.status() };
-        if result_of(enabled, status()).is_ok() {
+        // SAFETY: no arguments.
+        change(&*unsafe { SMAppService::mainAppService() }, enabled)
+    }
+
+    fn change(item: &impl LoginItem, enabled: bool) -> Result<(), Refusal> {
+        // Without an item, taking it out is an error.
+        if !enabled && result_of(false, item.status()).is_ok() {
             return Ok(());
         }
-        // SAFETY: `service` is the app's own, and the error comes back as a `Result`.
-        let done = unsafe {
-            if enabled {
-                service.registerAndReturnError()
-            } else {
-                service.unregisterAndReturnError()
-            }
-        };
+        // Also before turning it on: the item that is there may lead to a disk image
+        // that was ejected.
+        let mut done = Ok(());
+        if !enabled || item.status() == SMAppServiceStatus::Enabled {
+            done = item.unregister();
+        }
+        if enabled && done.is_ok() {
+            done = item.register();
+        }
         // Fails in dev (no signed app bundle) and when the user has switched the
         // item off in System Settings, which apps are not allowed to override.
-        match done {
-            Ok(()) => log::info!("Changed the login item (enabled={enabled})"),
-            Err(e) => log::warn!("Failed to change the login item (enabled={enabled}): {e}"),
+        if let Err(e) = done {
+            log::warn!("Failed to change the login item (enabled={enabled}): {e}");
+            return match result_of(enabled, item.status()) {
+                Err(Refusal::NeedsApproval) => Err(Refusal::NeedsApproval),
+                _ => Err(Refusal::Failed),
+            };
         }
+        log::info!("Changed the login item (enabled={enabled})");
         // What macOS says it did is what counts.
-        result_of(enabled, status())
+        result_of(enabled, item.status())
     }
 
     fn result_of(enabled: bool, status: SMAppServiceStatus) -> Result<(), Refusal> {
@@ -238,16 +272,106 @@ mod macos {
 
     #[cfg(test)]
     mod tests {
-        use super::super::may_set;
+        use super::super::{change_at_start, remember};
         use super::*;
+        use crate::settings::get_default_settings;
         use objc2::runtime::AnyClass;
+        use std::cell::{Cell, RefCell};
+
+        struct Fake {
+            status: Cell<SMAppServiceStatus>,
+            refuses: Cell<bool>,
+            calls: RefCell<Vec<&'static str>>,
+        }
+
+        impl Fake {
+            fn new(status: SMAppServiceStatus) -> Self {
+                Self {
+                    status: Cell::new(status),
+                    refuses: Cell::new(false),
+                    calls: RefCell::default(),
+                }
+            }
+
+            fn call(&self, name: &'static str, then: SMAppServiceStatus) -> Result<(), String> {
+                self.calls.borrow_mut().push(name);
+                if self.refuses.get() {
+                    return Err("refused".to_string());
+                }
+                self.status.set(then);
+                Ok(())
+            }
+        }
+
+        impl LoginItem for Fake {
+            fn status(&self) -> SMAppServiceStatus {
+                self.status.get()
+            }
+
+            fn register(&self) -> Result<(), String> {
+                self.call("register", SMAppServiceStatus::Enabled)
+            }
+
+            fn unregister(&self) -> Result<(), String> {
+                self.call("unregister", SMAppServiceStatus::NotRegistered)
+            }
+        }
 
         #[test]
-        fn is_not_turned_on_for_a_disk_image() {
-            assert_eq!(may_set(true, true), Err(Refusal::NeedsMove));
-            assert_eq!(may_set(true, false), Ok(()));
-            assert_eq!(may_set(false, true), Ok(()));
-            assert_eq!(may_set(false, false), Ok(()));
+        fn a_new_login_item_replaces_the_old_one() {
+            let item = Fake::new(SMAppServiceStatus::Enabled);
+            assert_eq!(change(&item, true), Ok(()));
+            assert_eq!(*item.calls.borrow(), ["unregister", "register"]);
+
+            let item = Fake::new(SMAppServiceStatus::NotRegistered);
+            assert_eq!(change(&item, true), Ok(()));
+            assert_eq!(*item.calls.borrow(), ["register"]);
+        }
+
+        #[test]
+        fn says_when_the_old_login_item_stays() {
+            let item = Fake::new(SMAppServiceStatus::Enabled);
+            item.refuses.set(true);
+            assert_eq!(change(&item, true), Err(Refusal::Failed));
+            assert_eq!(*item.calls.borrow(), ["unregister"]);
+        }
+
+        #[test]
+        fn leaves_what_was_switched_off_in_system_settings() {
+            let item = Fake::new(SMAppServiceStatus::RequiresApproval);
+            item.refuses.set(true);
+            assert_eq!(change(&item, true), Err(Refusal::NeedsApproval));
+            assert_eq!(*item.calls.borrow(), ["register"]);
+        }
+
+        #[test]
+        fn takes_out_only_what_is_there() {
+            let item = Fake::new(SMAppServiceStatus::NotRegistered);
+            assert_eq!(change(&item, false), Ok(()));
+            assert!(item.calls.borrow().is_empty());
+
+            let item = Fake::new(SMAppServiceStatus::Enabled);
+            assert_eq!(change(&item, false), Ok(()));
+            assert_eq!(*item.calls.borrow(), ["unregister"]);
+        }
+
+        #[test]
+        fn a_choice_made_on_the_disk_image_holds_after_the_move() {
+            let mut saved = get_default_settings();
+            // Nothing was pressed there, so nothing happens at the start.
+            assert_eq!(change_at_start(&saved, false, false), None);
+
+            remember(&mut saved, true, true);
+            assert_eq!(change_at_start(&saved, false, false), Some(true));
+            remember(&mut saved, false, true);
+            assert_eq!(change_at_start(&saved, false, false), None);
+            assert_eq!(change_at_start(&saved, false, true), None);
+
+            // In Applications it is macOS's from then on.
+            remember(&mut saved, true, false);
+            assert_eq!(change_at_start(&saved, false, false), None);
+            assert_eq!(change_at_start(&saved, false, true), Some(true));
+            assert_eq!(change_at_start(&saved, true, true), Some(false));
         }
 
         #[test]

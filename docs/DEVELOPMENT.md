@@ -104,7 +104,9 @@ If the libraries changed, run `bun run licenses` first: the app ships their lice
 - `Parrot.app.tar.gz` and `latest.json` are what installed copies update from (`scripts/update-feed.sh`). They look for these names.
 - `Parrot.zip` is for `scripts/update.sh`.
 
-Opened right from the image, Parrot asks to be moved to Applications. Until then it asks for no permissions, doesn't turn Auto-launch on and doesn't update itself.
+Opened right from the image, Parrot asks to be moved to Applications. Until then it asks for no permissions, doesn't update itself and doesn't turn Auto-launch on by itself. Turned on there by hand, it is set up anew at the first start from Applications.
+
+The debug symbols of every release are kept on the Mac that built it, in `~/Library/Developer/Parrot Symbols` (`scripts/keep-symbols.sh`). A crash report can't be read without them.
 
 The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
 

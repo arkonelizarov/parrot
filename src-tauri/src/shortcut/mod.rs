@@ -573,13 +573,11 @@ pub fn change_start_hidden_setting(app: AppHandle, enabled: bool) -> Result<(), 
 #[specta::specta]
 pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
     let refused = crate::autostart::set(&app, enabled).err();
-    // Not what was refused, but what only waits for the user.
-    if matches!(
-        refused,
-        None | Some(crate::autostart::Refusal::NeedsApproval)
-    ) {
+    // Not what macOS refused, but what only waits for the user.
+    if refused != Some(crate::autostart::Refusal::Failed) {
         let mut settings = settings::get_settings(&app);
-        settings.autostart_enabled = enabled;
+        let in_disk_image = crate::updates::runs_from_a_disk_image();
+        crate::autostart::remember(&mut settings, enabled, in_disk_image);
         settings::write_settings(&app, settings);
     }
     tray::update_tray_menu(&app);

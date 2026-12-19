@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { Menu } from "@tauri-apps/api/menu";
-import { Check, Copy, Folder, Pause, Play } from "lucide-react";
+import { Check, Copy, Folder, Pause, Play, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, events, type HistoryEntry } from "@/bindings";
 import { Button } from "@/components/ui/Button";
@@ -331,6 +331,12 @@ const Entry: React.FC<{
               {copied ? <Check size={15} /> : <Copy size={15} />}
             </IconButton>
           )}
+          <IconButton
+            label={t("app.history.delete")}
+            onClick={() => setAsking(true)}
+          >
+            <Trash2 size={15} />
+          </IconButton>
         </span>
       </div>
       <p

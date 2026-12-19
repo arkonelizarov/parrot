@@ -117,7 +117,7 @@ Parrot has one small window. Think twice before adding a setting to it.
 - `transcribe-cpp` - Local speech recognition (Whisper, Parakeet, Moonshine, SenseVoice, etc.; GGML/GGUF) with GPU acceleration
 - `handy-recorder` - Microphone capture: device selection, resampling to 16 kHz, failure detection
 - `transcribe-cpp` (Silero VAD v6, CPU-only, in-process) / `earshot` - Voice Activity Detection
-- `handy-keys` (patched copy in `src-tauri/vendor`, see its `PARROT.md`) / `rdev` - Global keyboard shortcuts
+- `handy-keys` (patched copy in `src-tauri/vendor`, see its `PARROT.md`) - Global keyboard shortcuts
 - `rodio` - Audio playback for feedback sounds
 
 ### Application Flow
