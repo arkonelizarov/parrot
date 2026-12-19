@@ -40,7 +40,14 @@ scripts/notarize.sh "$APP"
 # The same name every time: the README links to the latest one.
 ZIP=src-tauri/target/release/bundle/Parrot.zip
 rm -f "$ZIP"
-ditto -c -k --keepParent "$APP" "$ZIP"
+# Without --norsrc the archive gets "._" files, and the signature is broken after
+# an ordinary unzip.
+ditto -c -k --norsrc --keepParent "$APP" "$ZIP"
+UNZIPPED=$(mktemp -d)
+unzip -q "$ZIP" -d "$UNZIPPED"
+codesign --verify --deep --strict "$UNZIPPED/Parrot.app"
+xcrun stapler validate -q "$UNZIPPED/Parrot.app"
+rm -rf "$UNZIPPED"
 
 # What the app's own updates read and install.
 OUT=$(dirname "$ZIP")

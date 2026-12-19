@@ -77,7 +77,8 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `tray.rs` - The menu bar icon, and its menu on Windows and Linux
 - `menu_window.rs` - The window under the menu bar icon on macOS, drawn in `swift/menu_window.swift`
 - `overlay.rs` - Recording overlay window (platform-specific)
-- `signal_handle.rs` - `send_transcription_input()` reusable function
+- `private_files.rs` - Closes Parrot's folders and files to other users of the computer
+- `signal_handle.rs` - Starting a dictation from outside the app, except on macOS
 - `utils.rs` - Platform detection helpers
 
 ### Frontend Structure (src/)
@@ -135,7 +136,7 @@ Settings are stored using Tauri's store plugin with reactive updates:
 
 ### Single Instance Architecture
 
-The app enforces single instance behavior — launching when already running brings the settings window to front rather than creating a new process. Remote control flags (`--toggle-transcription`, etc.) work by launching a second instance that sends args to the running instance via `tauri_plugin_single_instance`, then exits. If Handy isn't running, the toggle flags start it and begin recording; `--cancel` does nothing.
+The app enforces single instance behavior — launching when already running brings the settings window to front rather than creating a new process. Remote control flags (`--toggle-transcription`, etc., of which macOS has only `--cancel`) work by launching a second instance that sends args to the running instance via `tauri_plugin_single_instance`, then exits. If Handy isn't running, the toggle flags start it and begin recording; `--cancel` does nothing.
 
 ## Error notices
 
@@ -204,8 +205,8 @@ Handy supports command-line parameters on all platforms for integration with scr
 
 | Flag                     | Description                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------- |
-| `--toggle-transcription` | Toggle recording on/off; starts it if Handy isn't running                               |
-| `--toggle-post-process`  | Toggle recording with post-processing on/off                                            |
+| `--toggle-transcription` | Toggle recording on/off; starts it if Handy isn't running (not on macOS)                |
+| `--toggle-post-process`  | Toggle recording with post-processing on/off (not on macOS)                             |
 | `--cancel`               | Cancel the current operation on a running instance                                      |
 | `--start-hidden`         | Launch without showing the main window (honored even with `--no-tray`)                  |
 | `--no-tray`              | Launch without system tray (closing the window quits; on macOS Handy stays in the Dock) |

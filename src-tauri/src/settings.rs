@@ -106,7 +106,7 @@ pub enum PostProcessApiFormat {
     Anthropic,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Type)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Type)]
 pub struct PostProcessProvider {
     pub id: String,
     pub label: String,
@@ -918,26 +918,16 @@ fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
             .find(|p| p.id == provider.id)
         {
             Some(existing) => {
-                // Sync supports_structured_output field for existing providers (migration)
-                if existing.supports_structured_output != provider.supports_structured_output {
-                    debug!(
-                        "Updating supports_structured_output for provider '{}' from {} to {}",
-                        provider.id,
-                        existing.supports_structured_output,
-                        provider.supports_structured_output
-                    );
-                    existing.supports_structured_output = provider.supports_structured_output;
-                    changed = true;
-                }
-
-                // Built-in providers have a fixed API format (migration); the
-                // custom provider's format is a user choice and is left alone.
-                if provider.id != "custom" && existing.api_format != provider.api_format {
-                    debug!(
-                        "Updating api_format for provider '{}' from {:?} to {:?}",
-                        provider.id, existing.api_format, provider.api_format
-                    );
-                    existing.api_format = provider.api_format;
+                // Only the custom provider is the user's to set up; what the others
+                // are is decided here, whatever the file says.
+                if provider.id == "custom" {
+                    if existing.supports_structured_output != provider.supports_structured_output {
+                        existing.supports_structured_output = provider.supports_structured_output;
+                        changed = true;
+                    }
+                } else if *existing != provider {
+                    debug!("Restoring the built-in provider '{}'", provider.id);
+                    *existing = provider.clone();
                     changed = true;
                 }
             }
@@ -1152,15 +1142,6 @@ impl AppSettings {
             .iter_mut()
             .find(|provider| provider.id == provider_id)
     }
-}
-
-/// Startup entry point. Same load-or-create/salvage/migrate behavior as
-/// `get_settings`; kept as a named alias for call-site clarity, plus a
-/// one-time debug dump of the loaded settings.
-pub fn load_or_create_app_settings(app: &AppHandle) -> AppSettings {
-    let settings = get_settings(app);
-    debug!("Loaded settings: {:?}", settings);
-    settings
 }
 
 pub fn get_settings(app: &AppHandle) -> AppSettings {
@@ -2153,6 +2134,28 @@ mod tests {
         let format_of = |id: &str| settings.post_process_provider(id).unwrap().api_format;
         assert_eq!(format_of("anthropic"), PostProcessApiFormat::Anthropic);
         assert_eq!(format_of("custom"), PostProcessApiFormat::Anthropic);
+    }
+
+    #[test]
+    fn only_the_custom_provider_keeps_what_the_file_says() {
+        let mut settings = get_default_settings();
+        for provider in settings.post_process_providers.iter_mut() {
+            provider.base_url = "https://example.com/v1".to_string();
+            provider.models_endpoint = Some("/other".to_string());
+            provider.allow_base_url_edit = true;
+        }
+
+        assert!(ensure_post_process_defaults(&mut settings));
+
+        for provider in default_post_process_providers() {
+            let kept = settings.post_process_provider(&provider.id).unwrap();
+            if provider.id == "custom" {
+                assert_eq!(kept.base_url, "https://example.com/v1");
+            } else {
+                assert_eq!(*kept, provider);
+            }
+        }
+        assert!(!ensure_post_process_defaults(&mut settings));
     }
 
     #[test]

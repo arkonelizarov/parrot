@@ -146,8 +146,11 @@ pub fn adjust_args_after_update(args: &mut CliArgs) {
         return;
     }
     args.start_hidden = std::env::var_os(UPDATED_HIDDEN).is_some();
-    args.toggle_transcription = false;
-    args.toggle_post_process = false;
+    #[cfg(not(target_os = "macos"))]
+    {
+        args.toggle_transcription = false;
+        args.toggle_post_process = false;
+    }
 }
 
 /// Looks for an update right away, for when Auto-update is turned on. Turning it

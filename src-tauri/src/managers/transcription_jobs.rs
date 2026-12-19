@@ -134,6 +134,7 @@ impl TranscriptionJobManager {
         let hm = self.app.state::<Arc<HistoryManager>>();
         let file_name = format!("handy-file-{}.wav", chrono::Utc::now().timestamp_millis());
         let recording = hm.get_audio_file_path(&file_name)?;
+        let new_recording = hm.new_recording(&file_name);
         // Written aside and renamed, so a crash never leaves a partial one.
         let partial = recording.with_extension("wav.partial");
         if let Err(e) = save_wav_file(&partial, &samples)
@@ -148,13 +149,8 @@ impl TranscriptionJobManager {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.display().to_string());
-        let entry = match hm.save_file_entry(file_name, source_name) {
-            Ok(entry) => entry,
-            Err(e) => {
-                remove_recording(&recording);
-                return Err(e);
-            }
-        };
+        let entry = hm.save_file_entry(file_name, source_name)?;
+        new_recording.keep();
         info!("Queued file transcription for history entry {}", entry.id);
         self.queue(entry.id, false);
         Ok(entry)
