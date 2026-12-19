@@ -66,7 +66,7 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 ### Windows
 
 - 3.20. The CSP is strict, and no outside pages or scripts are loaded.
-- 3.21. Each window may call only the commands that its own code calls.
+- 3.21. Each window may call only the Parrot commands that its own code calls.
 - 3.22. The only files a window can read are in the recordings folder.
 
 ### Signature of an update
@@ -100,6 +100,6 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 - [ ] 8.1. Ordinary dictation works without a network.
 - [ ] 8.2. Neither the key nor the text is in the log, also with detailed logging on.
 - [ ] 8.3. A deleted dictation is neither in the folder nor in the database.
-- [ ] 8.4. A swapped model is not loaded.
+- [ ] 8.4. A download that does not match its SHA-256 is not loaded.
 - [ ] 8.5. A new command is given only to the window that needs it.
 - [ ] 8.6. Control characters in an answer from the AI do no harm.
