@@ -1,6 +1,6 @@
 [package]
 name = "handy"
-version = "0.5.0"
+version = "0.5.1"
 description = "Parrot"
 authors = ["cjpais"]
 edition = "2021"
@@ -37,7 +37,6 @@ tauri = { version = "2.11.5", features = [
 ] }
 tauri-plugin-log = "2.7.1"
 tauri-plugin-opener = "2.5.2"
-tauri-plugin-store = "2.4.1"
 tauri-plugin-os = "2.3.2"
 tauri-plugin-clipboard-manager = "2.3.2"
 tauri-plugin-macos-permissions = "2.3.0"
@@ -204,6 +203,7 @@ tao = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6
 tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 
 [dev-dependencies]
+tauri = { version = "2.11.5", features = ["test"] }
 tempfile = "3"
 # Test-only tokio features for the local socket servers exercising the
 # resumable HTTP downloader; normal builds keep the leaner feature set.

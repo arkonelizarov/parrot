@@ -1223,6 +1223,25 @@ mod tests {
     }
 
     #[test]
+    fn whatever_the_ai_answers_nothing_hidden_is_left() {
+        let mut random = crate::random_test_data::Random::new();
+        for _ in 0..2000 {
+            let answer = random.text(60);
+            let cleaned = strip_invisible_chars(strip_think_block(&answer));
+            assert!(
+                cleaned
+                    .chars()
+                    .all(|c| matches!(c, '\n' | '\t') || !c.is_control()),
+                "{random:?}"
+            );
+            for hidden in ['\u{200b}', '\u{202e}', '\u{2066}', '\u{feff}'] {
+                assert!(!cleaned.contains(hidden), "{random:?}");
+            }
+            assert_eq!(strip_invisible_chars(&cleaned), cleaned, "{random:?}");
+        }
+    }
+
+    #[test]
     fn history_takes_a_text_without_a_voice_only_when_that_was_chosen() {
         assert!(belongs_in_history(true, true, "Hello"));
         assert!(belongs_in_history(true, true, ""));

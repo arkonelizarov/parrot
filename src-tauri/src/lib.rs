@@ -27,6 +27,8 @@ pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
 mod private_files;
+#[cfg(test)]
+mod random_test_data;
 mod renamed;
 #[cfg(target_os = "macos")]
 mod reopen;
@@ -34,6 +36,7 @@ mod rewrite;
 mod secrets;
 mod secure_input;
 mod settings;
+mod settings_file;
 mod shortcut;
 mod signal_handle;
 mod system_languages;
@@ -482,6 +485,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
+    settings::report_problems(app_handle);
 }
 
 #[tauri::command]
@@ -734,7 +738,6 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
     0
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 const MAX_LOG_SIZE: u32 = 500_000;
 
 /// Where `app_log_dir` is too. Only on macOS, where it keeps the file closed to others.
@@ -753,6 +756,7 @@ fn own_log_file() -> Option<TargetKind> {
     None
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run(mut cli_args: CliArgs) {
     // Avoid ggml-metal residency-set teardown assertions when a native engine
     // outlives the Tauri shutdown sequence (#1902). This must happen before
@@ -1017,7 +1021,6 @@ pub fn run(mut cli_args: CliArgs) {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_macos_permissions::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
@@ -1049,6 +1052,7 @@ pub fn run(mut cli_args: CliArgs) {
             system_languages::log_system_languages();
 
             specta_builder.mount_events(app);
+            notices::events_are_ready(app.handle());
 
             // Headless one-shot path (`--transcribe-file` / `--list-devices` /
             // `--list-models`): initialize only what transcription needs — the

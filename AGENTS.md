@@ -67,7 +67,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `commands/` - Tauri command handlers for frontend communication
 - `cli.rs` - CLI argument definitions (clap derive)
 - `shortcut.rs` - Global keyboard shortcut handling
-- `settings.rs` - Application settings management
+- `settings.rs` - Application settings management; `settings_file.rs` reads and writes the file, and keeps a damaged one
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
 - `renamed.rs` - Takes over what Parrot kept as `co.superdone.say`, up to 0.3.1
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
@@ -106,7 +106,7 @@ Parrot has one small window. Think twice before adding a setting to it.
 
 **Pipeline Processing:** Audio → VAD → Whisper/Parakeet → Text output → Clipboard/Paste
 
-**State Flow:** Zustand → Tauri Command → Rust State → Persistence (tauri-plugin-store)
+**State Flow:** Zustand → Tauri Command → Rust State → Persistence (`settings_file.rs`)
 
 ### Technology Stack
 
@@ -128,7 +128,7 @@ Parrot has one small window. Think twice before adding a setting to it.
 
 ### Settings System
 
-Settings are stored using Tauri's store plugin with reactive updates:
+Settings are stored by `settings_file.rs` with reactive updates:
 
 - Keyboard shortcuts (configurable, supports push-to-talk)
 - Audio devices (microphone/output selection)

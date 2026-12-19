@@ -217,7 +217,11 @@
     "aiOffline": "The AI needs a connection.",
     "transcriptionFailedTitle": "Transcription Failed",
     "updateFailedTitle": "Failed to Update",
-    "updateFailed": "Check your connection and that Parrot is in Applications, then try again."
+    "updateFailed": "Check your connection and that Parrot is in Applications, then try again.",
+    "settingsResetTitle": "Settings Were Reset",
+    "settingsReset": "The settings file was damaged, so Parrot set it aside. Auto-launch, Auto-update and Voice recordings are off now. Your history is still there.",
+    "settingsNotSavedTitle": "Settings Not Saved",
+    "settingsNotSaved": "They work until you quit Parrot. Check that the disk isn't full."
   },
   "notices": {
     "errorOne": "{{n}} error",

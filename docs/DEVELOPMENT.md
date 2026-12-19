@@ -12,9 +12,66 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Its own name, icon and identifier (`co.superdone.parrot`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier kept that name up to 0.3.1. The first start of a newer version takes over the old one's data (`src-tauri/src/renamed.rs`), and 0.3.1 is the only old version that accepts an update with the new identifier. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
+- The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
 - Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is open (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user([You]) -->|shortcut| keys[Shortcuts]
+  keys --> dictation[Dictation]
+  mic[Microphone] --> dictation
+  dictation -->|sound| worker[[Speech worker process]]
+  worker -->|text| dictation
+  dictation -->|text, AI shortcuts only| ai[(AI service)]
+  dictation --> paste[Paste into the app in front]
+  dictation --> history[(History)]
+  windows[Windows] <-->|commands and events| core[Rust core]
+  core --- dictation
+  updates[Updates] <--> github[(GitHub)]
+  models[Models] <--> hf[(Hugging Face or mirror)]
+```
+
+**Parts.** The windows are a web page in `src/`, and the one under the menu bar icon is Swift (`src-tauri/swift/menu_window.swift`). Everything else is Rust in `src-tauri/src/`: `actions.rs` takes a dictation from the shortcut to the pasted text, `managers/` hold the microphone, the models, the recognition and the history, and `updates.rs` the updates. As in Handy, the managers know Tauri, so the core can't run without it.
+
+**Processes.**
+
+- Parrot itself, with Microphone and Accessibility. macOS starts it at login, or you do. Only one runs at a time.
+- The speech worker, which is the same program started with `--transcribe-worker`. It has the model and the native recognition code, so a crash there ends only the worker, and Parrot starts another. It ends when the model is unloaded (`src-tauri/src/engine_supervisor/`).
+- WebKit's processes, which belong to macOS and draw the windows.
+- For a moment during an update: `tar` and `codesign`, and a shell script that opens the new Parrot once the old one has quit (`src-tauri/src/reopen.rs`).
+
+**Order.** Start: data from the old name, settings, models and history, menu bar icon, shortcuts, the first update check. A dictation: shortcut, microphone, worker, the AI if its shortcut was used, paste, history. Quit: the worker ends with Parrot.
+
+**Data.** In `~/Library/Application Support/co.superdone.parrot`, which only your user account can open:
+
+| What                  | Format        | Written by            |
+| --------------------- | ------------- | --------------------- |
+| `settings_store.json` | JSON          | `settings_file.rs`    |
+| `history.db`          | SQLite        | `managers/history.rs` |
+| `recordings/`         | WAV           | `managers/history.rs` |
+| `models/`             | GGUF and JSON | `managers/model.rs`   |
+
+Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default.
+
+**Network.** GitHub for updates, while Auto-update is on. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
+
+**Trust boundaries.** Where data from outside comes in, and what checks it:
+
+- An update: its signature, developer, version and contents, in `updates.rs`.
+- A model: its SHA-256, in `managers/model/checked.rs`.
+- An answer from the AI: cleaned of hidden and control characters, in `actions.rs`.
+- A call from a window: `capabilities/` lists the commands each one may use.
+- The settings file: `settings_file.rs` and `settings.rs`.
+
+**Decisions that are hard to undo.**
+
+- Rust and Tauri, because Parrot is a fork of Handy and its recognition is Rust and C++. A rewrite would lose Handy's fixes.
+- The recognition in a process of its own, because a fault in GPU code can't be caught inside Parrot. It costs a short start with each model load.
+- Updates are signed with a key of their own besides Apple's signature. If that key is lost, no installed copy can update by itself.
 
 ## Build
 
