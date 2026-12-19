@@ -484,26 +484,6 @@ impl HistoryManager {
         Ok(entry)
     }
 
-    /// Save the entry for a file whose audio is already at `file_name`.
-    /// Retention never removes it (only deleting it does); never
-    /// post-processed.
-    pub fn save_file_entry(&self, file_name: String, source_name: String) -> Result<HistoryEntry> {
-        self.insert_entry(HistoryEntry {
-            id: 0,
-            file_name,
-            timestamp: Utc::now().timestamp(),
-            saved: false,
-            title: String::new(),
-            transcription_text: String::new(),
-            post_processed_text: None,
-            post_process_prompt: None,
-            post_process_requested: false,
-            source_name: Some(source_name),
-            language: None,
-            language_source: None,
-        })
-    }
-
     /// Insert `entry`, filling in its id and title, and announce it.
     fn insert_entry(&self, mut entry: HistoryEntry) -> Result<HistoryEntry> {
         entry.title = self.format_timestamp_title(entry.timestamp);
@@ -544,59 +524,6 @@ impl HistoryManager {
         crate::tray::update_tray_menu(&self.app_handle);
         // Emit typed event for real-time frontend updates
         if let Err(e) = (HistoryUpdatePayload::Added {
-            entry: entry.clone(),
-        })
-        .emit(&self.app_handle)
-        {
-            error!("Failed to emit history-updated event: {}", e);
-        }
-
-        Ok(entry)
-    }
-
-    /// Update an existing history entry with new transcription results (used by retry).
-    pub fn update_transcription(
-        &self,
-        id: i64,
-        transcription_text: String,
-        post_processed_text: Option<String>,
-        post_process_prompt: Option<String>,
-        language: Option<LanguageDecision>,
-    ) -> Result<HistoryEntry> {
-        let (language, language_source) = split_language(language);
-        let conn = self.get_connection()?;
-        let updated = conn.execute(
-            "UPDATE transcription_history
-             SET transcription_text = ?1,
-                 post_processed_text = ?2,
-                 post_process_prompt = ?3,
-                 language = ?4,
-                 language_source = ?5
-             WHERE id = ?6",
-            params![
-                transcription_text,
-                post_processed_text,
-                post_process_prompt,
-                language,
-                language_source.map(LanguageSource::as_str),
-                id
-            ],
-        )?;
-
-        if updated == 0 {
-            return Err(anyhow!("History entry {} not found", id));
-        }
-
-        let entry = conn.query_row(
-            &format!("SELECT {ENTRY_COLUMNS} FROM transcription_history WHERE id = ?1"),
-            params![id],
-            Self::map_history_entry,
-        )?;
-
-        debug!("Updated transcription for history entry {}", id);
-        crate::tray::update_tray_menu(&self.app_handle);
-
-        if let Err(e) = (HistoryUpdatePayload::Updated {
             entry: entry.clone(),
         })
         .emit(&self.app_handle)
@@ -850,33 +777,6 @@ impl HistoryManager {
 
         let entry = stmt.query_row([], Self::map_history_entry).optional()?;
         Ok(entry)
-    }
-
-    pub async fn toggle_saved_status(&self, id: i64) -> Result<()> {
-        let conn = self.get_connection()?;
-
-        // Get current saved status
-        let current_saved: bool = conn.query_row(
-            "SELECT saved FROM transcription_history WHERE id = ?1",
-            params![id],
-            |row| row.get("saved"),
-        )?;
-
-        let new_saved = !current_saved;
-
-        conn.execute(
-            "UPDATE transcription_history SET saved = ?1 WHERE id = ?2",
-            params![new_saved, id],
-        )?;
-
-        debug!("Toggled saved status for entry {}: {}", id, new_saved);
-
-        // Emit history updated event
-        if let Err(e) = (HistoryUpdatePayload::Toggled { id }).emit(&self.app_handle) {
-            error!("Failed to emit history-updated event: {}", e);
-        }
-
-        Ok(())
     }
 
     /// Where a recording is. Only a plain file name is taken, so nothing outside

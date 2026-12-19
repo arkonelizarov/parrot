@@ -47,6 +47,7 @@ UNZIPPED=$(mktemp -d)
 unzip -q "$ZIP" -d "$UNZIPPED"
 codesign --verify --deep --strict "$UNZIPPED/Parrot.app"
 xcrun stapler validate -q "$UNZIPPED/Parrot.app"
+scripts/unregister.sh "$UNZIPPED/Parrot.app" "$APP"
 rm -rf "$UNZIPPED"
 
 # What the app's own updates read and install.

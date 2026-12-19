@@ -32,7 +32,6 @@ pub enum NoticeLevel {
 #[serde(rename_all = "lowercase")]
 pub enum NoticeSource {
     Dictation,
-    File,
     Model,
     Update,
 }
@@ -52,8 +51,6 @@ pub enum NoticeCode {
     PostProcessFailed,
     AiKeyRejected,
     AiOffline,
-    FileTranscriptionFailed,
-    FilePostProcessFailed,
     UpdateFailed,
 }
 
@@ -69,12 +66,8 @@ impl NoticeCode {
             | Self::RecordingFailed
             | Self::ModelLoadFailed
             | Self::NoModelSelected
-            | Self::FileTranscriptionFailed
             | Self::UpdateFailed => NoticeLevel::Error,
-            Self::PostProcessFailed
-            | Self::AiKeyRejected
-            | Self::AiOffline
-            | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed | Self::AiKeyRejected | Self::AiOffline => NoticeLevel::Warning,
         }
     }
 
@@ -93,8 +86,6 @@ impl NoticeCode {
             Self::PostProcessFailed => &strings.post_process_failed_title,
             Self::AiKeyRejected => &strings.ai_key_rejected_title,
             Self::AiOffline => &strings.ai_offline_title,
-            Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
-            Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
             Self::UpdateFailed => &strings.update_failed_title,
         }
     }
@@ -252,22 +243,22 @@ mod tests {
         Notice::new(code, NoticeSource::Dictation)
     }
 
-    fn file(code: NoticeCode) -> Notice {
-        Notice::new(code, NoticeSource::File)
+    fn update(code: NoticeCode) -> Notice {
+        Notice::new(code, NoticeSource::Update)
     }
 
     #[test]
     fn each_source_keeps_only_its_newest_notice_newest_first() {
         let mut active = Vec::new();
         insert(&mut active, dictation(NoticeCode::PasteFailed));
-        insert(&mut active, file(NoticeCode::FileTranscriptionFailed));
+        insert(&mut active, update(NoticeCode::UpdateFailed));
         insert(&mut active, dictation(NoticeCode::PostProcessFailed));
 
         assert_eq!(
             active,
             vec![
                 dictation(NoticeCode::PostProcessFailed),
-                file(NoticeCode::FileTranscriptionFailed),
+                update(NoticeCode::UpdateFailed),
             ]
         );
     }
@@ -279,10 +270,10 @@ mod tests {
 
     #[test]
     fn clearing_removes_only_that_source() {
-        let mut active = vec![file(NoticeCode::FileTranscriptionFailed)];
+        let mut active = vec![update(NoticeCode::UpdateFailed)];
 
         assert!(!remove(&mut active, NoticeSource::Dictation, None));
-        assert!(remove(&mut active, NoticeSource::File, None));
+        assert!(remove(&mut active, NoticeSource::Update, None));
         assert!(active.is_empty());
     }
 
@@ -304,11 +295,8 @@ mod tests {
         let mut active = Vec::new();
         assert_eq!(headline(&active), None);
 
-        insert(&mut active, file(NoticeCode::FileTranscriptionFailed));
+        insert(&mut active, update(NoticeCode::UpdateFailed));
         insert(&mut active, dictation(NoticeCode::PostProcessFailed));
-        assert_eq!(
-            headline(&active),
-            Some(&file(NoticeCode::FileTranscriptionFailed))
-        );
+        assert_eq!(headline(&active), Some(&update(NoticeCode::UpdateFailed)));
     }
 }

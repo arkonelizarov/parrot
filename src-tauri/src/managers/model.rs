@@ -16,8 +16,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
+mod checked;
 mod download;
 
+use checked::CheckedFiles;
 use download::{
     HttpDownloadOutcome, RateMeter, DOWNLOAD_STALL_TIMEOUT, PROGRESS_THROTTLE, PROGRESS_TICK,
 };
@@ -351,12 +353,20 @@ fn hf_caches() -> Vec<Cache> {
     caches
 }
 
-fn hf_cached_path(repo_id: &str, revision: &str, filename: &str) -> Option<PathBuf> {
-    hf_cached_path_in(&hf_caches(), repo_id, revision, filename)
+/// What a model's file must hash to. `None` for a file the user brought.
+fn expected_sha256(model: &ModelInfo) -> Option<String> {
+    match &model.source {
+        ModelSource::Url { sha256, .. } => sha256.clone(),
+        ModelSource::HuggingFace { repo_id, .. } => {
+            crate::catalog::sha256(repo_id, &model.filename)
+        }
+        ModelSource::Local => None,
+    }
 }
 
 /// Reuse an existing file regardless of which revision originally downloaded it.
 /// Prefer the requested pin, then main, then other snapshots.
+#[cfg(test)]
 fn hf_cached_path_in(
     caches: &[Cache],
     repo_id: &str,
@@ -543,10 +553,6 @@ fn local_caps(probe: &CapabilityProbe) -> LocalCaps {
         supported_languages: languages,
     }
 }
-
-/// Download id under which a standalone language detector download reports
-/// progress, completion and cancellation, like a model's.
-pub const LANGUAGE_DETECTOR_ID: &str = "language-detector";
 
 /// Where one file's download progress is reported: under `model_id`, its bytes
 /// counted from `offset`, out of `total` (default: `offset` + the file's own
@@ -782,110 +788,6 @@ impl<'a> Drop for DownloadCleanup<'a> {
     }
 }
 
-/// A retired ONNX model: nothing can load it anymore, but it may still be on
-/// disk. The update screen offers its GGUF replacement and then deletes it.
-/// This table is the single source of truth for retired models; the frontend
-/// only renders what `get_retired_models` reports.
-struct RetiredOnnxModel {
-    id: &'static str,
-    name: &'static str,
-    /// Every name the model was stored under in the models dir: a directory,
-    /// or for GigaAM before #1088, a single `.onnx` file.
-    disk_names: &'static [&'static str],
-    size_mb: u64,
-    /// Hugging Face repo of the catalog model that replaces it.
-    replacement_repo: &'static str,
-}
-
-const RETIRED_ONNX_MODELS: &[RetiredOnnxModel] = &[
-    RetiredOnnxModel {
-        id: "parakeet-tdt-0.6b-v2",
-        name: "Parakeet V2",
-        disk_names: &["parakeet-tdt-0.6b-v2-int8"],
-        size_mb: 451,
-        replacement_repo: "handy-computer/parakeet-tdt-0.6b-v2-gguf",
-    },
-    RetiredOnnxModel {
-        id: "parakeet-tdt-0.6b-v3",
-        name: "Parakeet V3",
-        disk_names: &["parakeet-tdt-0.6b-v3-int8"],
-        size_mb: 456,
-        replacement_repo: "handy-computer/parakeet-tdt-0.6b-v3-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-base",
-        name: "Moonshine Base",
-        disk_names: &["moonshine-base"],
-        size_mb: 55,
-        replacement_repo: "handy-computer/moonshine-base-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-tiny-streaming-en",
-        name: "Moonshine V2 Tiny",
-        disk_names: &["moonshine-tiny-streaming-en"],
-        size_mb: 31,
-        replacement_repo: "handy-computer/moonshine-streaming-tiny-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-small-streaming-en",
-        name: "Moonshine V2 Small",
-        disk_names: &["moonshine-small-streaming-en"],
-        size_mb: 99,
-        replacement_repo: "handy-computer/moonshine-streaming-small-gguf",
-    },
-    RetiredOnnxModel {
-        id: "moonshine-medium-streaming-en",
-        name: "Moonshine V2 Medium",
-        disk_names: &["moonshine-medium-streaming-en"],
-        size_mb: 192,
-        replacement_repo: "handy-computer/moonshine-streaming-medium-gguf",
-    },
-    RetiredOnnxModel {
-        id: "sense-voice-int8",
-        name: "SenseVoice",
-        disk_names: &["sense-voice-int8"],
-        size_mb: 152,
-        replacement_repo: "handy-computer/SenseVoiceSmall-gguf",
-    },
-    RetiredOnnxModel {
-        id: "gigaam-v3-e2e-ctc",
-        name: "GigaAM v3",
-        disk_names: &["giga-am-v3-int8", "giga-am-v3.int8.onnx"],
-        size_mb: 151,
-        replacement_repo: "handy-computer/gigaam-v3-e2e-ctc-gguf",
-    },
-    RetiredOnnxModel {
-        id: "canary-180m-flash",
-        name: "Canary 180M Flash",
-        disk_names: &["canary-180m-flash"],
-        size_mb: 146,
-        replacement_repo: "handy-computer/canary-180m-flash-gguf",
-    },
-    RetiredOnnxModel {
-        id: "canary-1b-v2",
-        name: "Canary 1B v2",
-        disk_names: &["canary-1b-v2"],
-        size_mb: 691,
-        replacement_repo: "handy-computer/canary-1b-v2-gguf",
-    },
-    RetiredOnnxModel {
-        id: "cohere-int8",
-        name: "Cohere",
-        disk_names: &["cohere-int8"],
-        size_mb: 1708,
-        replacement_repo: "handy-computer/cohere-transcribe-03-2026-gguf",
-    },
-];
-
-/// A retired ONNX model found on disk.
-#[derive(Serialize, Clone, Debug, Type)]
-pub struct RetiredModel {
-    pub id: String,
-    pub name: String,
-    pub size_mb: u64,
-    pub replacement_repo: String,
-}
-
 pub struct ModelManager {
     app_handle: AppHandle,
     models_dir: PathBuf,
@@ -897,6 +799,7 @@ pub struct ModelManager {
     /// One language detector transfer at a time, however many downloads
     /// want it.
     detector_download: tokio::sync::Mutex<()>,
+    checked: CheckedFiles,
 }
 
 impl ModelManager {
@@ -1096,6 +999,7 @@ impl ModelManager {
 
         let manager = Self {
             app_handle: app_handle.clone(),
+            checked: CheckedFiles::new(&models_dir),
             models_dir,
             available_models: Mutex::new(available_models),
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
@@ -1283,51 +1187,6 @@ impl ModelManager {
         Ok(())
     }
 
-    fn is_retired_on_disk(&self, model: &RetiredOnnxModel) -> bool {
-        model
-            .disk_names
-            .iter()
-            .any(|name| self.models_dir.join(name).exists())
-    }
-
-    /// Retired ONNX models still on disk, in any layout they were stored in.
-    pub fn get_retired_models(&self) -> Vec<RetiredModel> {
-        RETIRED_ONNX_MODELS
-            .iter()
-            .filter(|model| self.is_retired_on_disk(model))
-            .map(|model| RetiredModel {
-                id: model.id.to_string(),
-                name: model.name.to_string(),
-                size_mb: model.size_mb,
-                replacement_repo: model.replacement_repo.to_string(),
-            })
-            .collect()
-    }
-
-    /// Delete everything a retired ONNX model left on disk, in any layout,
-    /// including interrupted downloads (`.partial`) and extractions
-    /// (`.extracting`).
-    pub fn delete_retired_model(&self, model_id: &str) -> Result<()> {
-        let model = RETIRED_ONNX_MODELS
-            .iter()
-            .find(|model| model.id == model_id)
-            .ok_or_else(|| anyhow::anyhow!("Not a retired model: {}", model_id))?;
-        for name in model.disk_names {
-            for suffix in ["", ".partial", ".extracting"] {
-                let path = self.models_dir.join(format!("{name}{suffix}"));
-                if path.is_dir() {
-                    fs::remove_dir_all(&path)?;
-                } else if path.exists() {
-                    fs::remove_file(&path)?;
-                } else {
-                    continue;
-                }
-                info!("Deleted retired model files at {:?}", path);
-            }
-        }
-        Ok(())
-    }
-
     /// hf-hub puts a file in its final place before it is checked. This note says
     /// so until it is, in case Parrot quits in between.
     fn note_unverified(
@@ -1342,17 +1201,75 @@ impl ModelManager {
         )
     }
 
-    /// The file in the shared cache, unless it still has to be checked.
-    fn checked_cached_path(
+    /// Where a file of the catalog's is: in the shared cache, or in the models dir
+    /// (mirror fallback or manual drop-in). Leaves out a download that wasn't
+    /// checked, and what is known to be another file than `expected`.
+    fn file_on_disk(
         &self,
         repo_id: &str,
         revision: &str,
         filename: &str,
+        expected: Option<&str>,
     ) -> Option<PathBuf> {
-        if Self::is_unverified(&self.models_dir, filename) {
-            return None;
+        Self::file_on_disk_in(
+            &hf_caches(),
+            &self.models_dir,
+            &self.checked,
+            repo_id,
+            revision,
+            filename,
+            expected,
+        )
+    }
+
+    fn file_on_disk_in(
+        caches: &[Cache],
+        models_dir: &Path,
+        checked: &CheckedFiles,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+        expected: Option<&str>,
+    ) -> Option<PathBuf> {
+        let cached = if Self::is_unverified(models_dir, filename) {
+            Vec::new()
+        } else {
+            hf_cached_paths_in(caches, repo_id, revision, filename)
+        };
+        cached
+            .into_iter()
+            .chain([models_dir.join(filename)])
+            .find(|path| path.is_file() && !checked.is_wrong(path, expected))
+    }
+
+    /// Whether the shared cache has another file under this name. It isn't Parrot's
+    /// to replace, so the right one goes to the models dir.
+    fn cache_has_wrong_file(
+        &self,
+        repo_id: &str,
+        revision: &str,
+        filename: &str,
+        expected: Option<&str>,
+    ) -> bool {
+        hf_cached_paths_in(&hf_caches(), repo_id, revision, filename)
+            .iter()
+            .any(|path| self.checked.is_wrong(path, expected))
+    }
+
+    /// Gives what `find` finds once it is known to be `expected`. One that isn't is
+    /// left where it is, and `find` then passes over it.
+    fn first_right_file(
+        checked: &CheckedFiles,
+        expected: Option<&str>,
+        find: impl Fn() -> Result<PathBuf>,
+    ) -> Result<PathBuf> {
+        loop {
+            let path = find()?;
+            match expected {
+                Some(expected) if !checked.check(&path, expected)? => {}
+                _ => return Ok(path),
+            }
         }
-        hf_cached_path(repo_id, revision, filename)
     }
 
     fn is_unverified(models_dir: &Path, filename: &str) -> bool {
@@ -1401,14 +1318,11 @@ impl ModelManager {
 
         for model in models.values_mut() {
             if let ModelSource::HuggingFace { repo_id, revision } = &model.source {
-                // A models-dir copy counts too: mirror-fallback downloads land
-                // there, and it makes manual drop-ins of catalog files work.
-                let local_path = self.models_dir.join(&model.filename);
                 let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
+                let expected = crate::catalog::sha256(repo_id, &model.filename);
                 model.is_downloaded = self
-                    .checked_cached_path(repo_id, revision, &model.filename)
-                    .is_some()
-                    || local_path.exists();
+                    .file_on_disk(repo_id, revision, &model.filename, expected.as_deref())
+                    .is_some();
                 model.is_downloading = false;
                 model.partial_size = partial_path.metadata().map(|m| m.len()).unwrap_or(0);
                 // Alternate-quant entries exist only because their file was
@@ -1426,7 +1340,10 @@ impl ModelManager {
             let model_path = self.models_dir.join(&model.filename);
             let partial_path = self.models_dir.join(format!("{}.partial", &model.filename));
 
-            model.is_downloaded = model_path.exists();
+            model.is_downloaded = model_path.exists()
+                && !self
+                    .checked
+                    .is_wrong(&model_path, expected_sha256(model).as_deref());
             model.is_downloading = false;
 
             // Get partial file size if it exists
@@ -1540,13 +1457,7 @@ impl ModelManager {
                     && Self::selected_model_is_available(&models, &settings.selected_model)
             };
 
-            // A retired model on disk stays selected so the frontend can
-            // offer its replacement. It can't load: it isn't in the registry.
-            let is_retired = RETIRED_ONNX_MODELS
-                .iter()
-                .any(|model| model.id == settings.selected_model && self.is_retired_on_disk(model));
-
-            if !is_available && !is_retired {
+            if !is_available {
                 info!(
                     "Selected model '{}' is not available on disk; clearing selection",
                     settings.selected_model
@@ -1908,10 +1819,10 @@ impl ModelManager {
 
         // Already in the shared cache (possibly from another tool), or dropped
         // into the models dir (mirror fallback / manual install)?
+        let expected = crate::catalog::sha256(&repo_id, &filename);
         let model_present = self
-            .checked_cached_path(&repo_id, &revision, &filename)
-            .is_some()
-            || self.models_dir.join(&filename).exists();
+            .file_on_disk(&repo_id, &revision, &filename, expected.as_deref())
+            .is_some();
         let detector = self.missing_detector_for(model_info);
         if model_present && detector.is_none() {
             self.update_download_status()?;
@@ -1980,7 +1891,7 @@ impl ModelManager {
                 repo_id: &repo_id,
                 revision: &revision,
                 filename: &filename,
-                sha256: crate::catalog::sha256(&repo_id, &filename),
+                sha256: expected,
                 mirrors: crate::catalog::mirror_fallbacks(&model_id),
                 progress: ProgressTarget {
                     model_id: model_id.clone(),
@@ -2018,29 +1929,6 @@ impl ModelManager {
             return None;
         }
         crate::catalog::LANGUAGE_DETECTOR.as_ref()
-    }
-
-    /// Download the language detector on its own, tracked and cancelled under
-    /// [`LANGUAGE_DETECTOR_ID`] like a model.
-    pub async fn download_language_detector(&self) -> Result<()> {
-        let cancel_token = CancellationToken::new();
-        self.cancel_flags
-            .lock()
-            .unwrap()
-            .insert(LANGUAGE_DETECTOR_ID.to_string(), cancel_token.clone());
-        let fetched = self
-            .fetch_language_detector(ProgressTarget::own(LANGUAGE_DETECTOR_ID), &cancel_token)
-            .await;
-        self.cancel_flags
-            .lock()
-            .unwrap()
-            .remove(LANGUAGE_DETECTOR_ID);
-        if fetched? {
-            let _ = self
-                .app_handle
-                .emit("model-download-complete", LANGUAGE_DETECTOR_ID);
-        }
-        Ok(())
     }
 
     /// Fetch the language detector unless it's on disk. One transfer at a
@@ -2086,6 +1974,13 @@ impl ModelManager {
         let revision = transfer.revision.to_string();
         let filename = transfer.filename;
         let cancel_token = cancel_token.clone();
+
+        if self.cache_has_wrong_file(&repo_id, &revision, filename, transfer.sha256.as_deref()) {
+            let reason = anyhow::anyhow!("the shared cache has another file under this name");
+            return self
+                .fetch_from_mirrors(transfer, &reason, &cancel_token)
+                .await;
+        }
 
         info!(
             "Downloading {} from {}@{} ({})",
@@ -2189,8 +2084,9 @@ impl ModelManager {
                     let Some(expected) = transfer.sha256.clone() else {
                         break None;
                     };
-                    let verified = Self::verify_cached_file(path, expected).await;
+                    let verified = Self::verify_cached_file(path.clone(), expected.clone()).await;
                     if verified.is_ok() {
+                        self.checked.downloaded(&path, &expected);
                         Self::forget_unverified(&self.models_dir, filename);
                     }
                     match verified {
@@ -2287,52 +2183,52 @@ impl ModelManager {
                 "HF download failed for {} after {} attempt(s): {:?}",
                 model_id, attempt, hf_error
             );
-            let mirrors = &transfer.mirrors;
-            if mirrors.is_empty() {
-                return Err(anyhow::anyhow!(
-                    "Hugging Face download failed after {} attempt(s): {}",
-                    attempt,
-                    hf_error
-                ));
-            }
-            let mut completed = false;
-            for mirror in mirrors {
-                info!("Falling back to mirror for {}: {}", model_id, mirror.url);
-                match self
-                    .download_from_mirror(
-                        &transfer.progress,
-                        filename,
-                        mirror,
-                        cancel_token.clone(),
-                    )
-                    .await
-                {
-                    Ok(true) => {
-                        completed = true;
-                        break;
-                    }
-                    Ok(false) => {
-                        info!("Mirror download cancelled for: {}", model_id);
-                        return Ok(false);
-                    }
-                    Err(e) => {
-                        warn!(
-                            "Mirror download failed for {} from {}: {:?}",
-                            model_id, mirror.url, e
-                        );
-                    }
-                }
-            }
-            if !completed {
-                return Err(anyhow::anyhow!(
-                    "Download failed from Hugging Face ({}) and {} mirror(s)",
-                    hf_error,
-                    mirrors.len()
-                ));
-            }
+            return self
+                .fetch_from_mirrors(transfer, &hf_error, &cancel_token)
+                .await;
         }
 
         Ok(true)
+    }
+
+    /// Fetch one file into the models dir from the first mirror that has it, as
+    /// `reason` rules out the shared cache. `Ok(false)` if cancelled.
+    async fn fetch_from_mirrors(
+        &self,
+        transfer: &FileTransfer<'_>,
+        reason: &anyhow::Error,
+        cancel_token: &CancellationToken,
+    ) -> Result<bool> {
+        let model_id = transfer.label;
+        for mirror in &transfer.mirrors {
+            info!("Falling back to mirror for {}: {}", model_id, mirror.url);
+            match self
+                .download_from_mirror(
+                    &transfer.progress,
+                    transfer.filename,
+                    mirror,
+                    cancel_token.clone(),
+                )
+                .await
+            {
+                Ok(true) => return Ok(true),
+                Ok(false) => {
+                    info!("Mirror download cancelled for: {}", model_id);
+                    return Ok(false);
+                }
+                Err(e) => {
+                    warn!(
+                        "Mirror download failed for {} from {}: {:?}",
+                        model_id, mirror.url, e
+                    );
+                }
+            }
+        }
+        Err(anyhow::anyhow!(
+            "Download failed from Hugging Face ({}) and {} mirror(s)",
+            reason,
+            transfer.mirrors.len()
+        ))
     }
 
     /// Direct-HTTP download of a catalog model's file from a mirror into the
@@ -2349,7 +2245,7 @@ impl ModelManager {
         let model_path = self.models_dir.join(filename);
         let partial_path = self.models_dir.join(format!("{}.partial", filename));
 
-        if model_path.exists() {
+        if model_path.exists() && !self.checked.is_wrong(&model_path, Some(&mirror.sha256)) {
             return Ok(true);
         }
 
@@ -2367,6 +2263,7 @@ impl ModelManager {
             HttpDownloadOutcome::Cancelled => Ok(false),
             HttpDownloadOutcome::Completed => {
                 fs::rename(&partial_path, &model_path)?;
+                self.checked.downloaded(&model_path, &mirror.sha256);
                 info!(
                     "Mirror download of {} completed and verified ({:?})",
                     filename, model_path
@@ -2402,7 +2299,11 @@ impl ModelManager {
             .join(format!("{}.partial", &model_info.filename));
 
         // Don't download if complete version already exists
-        if model_path.exists() {
+        if model_path.exists()
+            && !self
+                .checked
+                .is_wrong(&model_path, expected_sha256.as_deref())
+        {
             // Clean up any partial file that might exist
             if partial_path.exists() {
                 let _ = fs::remove_file(&partial_path);
@@ -2458,6 +2359,9 @@ impl ModelManager {
         }
 
         fs::rename(&partial_path, &model_path)?;
+        if let Some(sha256) = &expected_sha256 {
+            self.checked.downloaded(&model_path, sha256);
+        }
 
         // Disarm the guard — success path does its own cleanup because it
         // additionally sets is_downloaded = true.
@@ -2622,6 +2526,20 @@ impl ModelManager {
         let _ = self.app_handle.emit("models-updated", ());
     }
 
+    /// The file to load a model from, once it is known to be the one in the catalog.
+    /// Reads all of a file that wasn't checked yet, which can take seconds.
+    pub fn checked_model_path(&self, model_id: &str) -> Result<PathBuf> {
+        let expected = self
+            .get_model_info(model_id)
+            .as_ref()
+            .and_then(expected_sha256);
+        Self::first_right_file(&self.checked, expected.as_deref(), || {
+            self.get_model_path(model_id)
+        })
+    }
+
+    /// Where a model is. Quick, so it doesn't say whether a file that wasn't checked
+    /// yet is the right one: see [`Self::checked_model_path`].
     pub fn get_model_path(&self, model_id: &str) -> Result<PathBuf> {
         let model_info = self
             .get_model_info(model_id)
@@ -2640,22 +2558,19 @@ impl ModelManager {
         }
 
         if let ModelSource::HuggingFace { repo_id, revision } = &model_info.source {
-            if let Some(path) = self.checked_cached_path(repo_id, revision, &model_info.filename) {
-                return Ok(path);
-            }
-            // Mirror-fallback download or manual drop-in in the models dir.
-            // The complete file only ever appears after verification, so a
-            // stale `.partial` alongside it is leftover noise, not a veto —
-            // clear it rather than declaring the model missing.
-            let local_path = self.models_dir.join(&model_info.filename);
-            if local_path.exists() {
-                let partial_path = self
-                    .models_dir
-                    .join(format!("{}.partial", &model_info.filename));
-                if partial_path.exists() {
-                    let _ = fs::remove_file(&partial_path);
+            let expected = expected_sha256(&model_info);
+            if let Some(path) =
+                self.file_on_disk(repo_id, revision, &model_info.filename, expected.as_deref())
+            {
+                // A `.partial` next to a complete file in the models dir is
+                // leftover noise, not a veto.
+                if path.starts_with(&self.models_dir) {
+                    let _ = fs::remove_file(
+                        self.models_dir
+                            .join(format!("{}.partial", &model_info.filename)),
+                    );
                 }
-                return Ok(local_path);
+                return Ok(path);
             }
             self.mark_model_unavailable(model_id);
             return Err(anyhow::anyhow!(
@@ -2669,7 +2584,11 @@ impl ModelManager {
             .models_dir
             .join(format!("{}.partial", &model_info.filename));
 
-        if !model_path.exists() {
+        if !model_path.exists()
+            || self
+                .checked
+                .is_wrong(&model_path, expected_sha256(&model_info).as_deref())
+        {
             self.mark_model_unavailable(model_id);
             return Err(anyhow::anyhow!(
                 "Complete model file not found: {}",
@@ -2686,11 +2605,23 @@ impl ModelManager {
     /// HF cache, or in the models dir (mirror fallback / manual drop-in).
     pub fn language_detector_path(&self) -> Option<PathBuf> {
         let detector = crate::catalog::LANGUAGE_DETECTOR.as_ref()?;
-        self.checked_cached_path(&detector.repo_id, &detector.revision, &detector.filename)
-            .or_else(|| {
-                let local = self.models_dir.join(&detector.filename);
-                local.is_file().then_some(local)
-            })
+        self.file_on_disk(
+            &detector.repo_id,
+            &detector.revision,
+            &detector.filename,
+            Some(&detector.sha256),
+        )
+    }
+
+    /// The same, once it is known to be the file in the catalog.
+    pub fn checked_language_detector_path(&self) -> Option<PathBuf> {
+        let detector = crate::catalog::LANGUAGE_DETECTOR.as_ref()?;
+        Self::first_right_file(&self.checked, Some(&detector.sha256), || {
+            self.language_detector_path()
+                .ok_or_else(|| anyhow::anyhow!("The language detector isn't on disk"))
+        })
+        .map_err(|e| warn!("Can't use the language detector: {e}"))
+        .ok()
     }
 
     pub fn cancel_download(&self, model_id: &str) -> Result<()> {
@@ -2857,30 +2788,43 @@ mod tests {
     }
 
     #[test]
-    fn test_every_retired_model_has_a_downloadable_replacement() {
-        // A missing replacement would silently hide a row in the migration UI.
-        let mut registry = HashMap::new();
-        ModelManager::seed_catalog_models(&mut registry);
-        for retired in RETIRED_ONNX_MODELS {
-            let replacement = registry
-                .values()
-                .find(|info| {
-                    matches!(&info.source, ModelSource::HuggingFace { repo_id, .. }
-                        if repo_id == retired.replacement_repo)
-                })
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{}: replacement {} is not offered",
-                        retired.id, retired.replacement_repo
-                    )
-                });
-            assert!(
-                !crate::catalog::mirror_fallbacks(&replacement.id).is_empty(),
-                "{}: replacement {} has no mirror fallback",
-                retired.id,
-                replacement.id
-            );
-        }
+    fn only_the_file_in_the_catalog_is_opened_and_others_are_left_alone() {
+        // `printf model | shasum -a 256`
+        let right = "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4";
+        let (cache, models) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+        let repo = "someone/model";
+        let cached = add_unreferenced_snapshot_file(cache.path(), repo, "pin", "model.gguf");
+        fs::write(&cached, "another file").unwrap();
+        let caches = [Cache::new(cache.path().to_path_buf())];
+        let checked = CheckedFiles::new(models.path());
+        let find = || {
+            ModelManager::file_on_disk_in(
+                &caches,
+                models.path(),
+                &checked,
+                repo,
+                "pin",
+                "model.gguf",
+                Some(right),
+            )
+        };
+        let open = || {
+            ModelManager::first_right_file(&checked, Some(right), || {
+                find().ok_or_else(|| anyhow::anyhow!("not on disk"))
+            })
+        };
+
+        // It looks fine until it is read, and then it isn't there for Parrot.
+        assert_eq!(find(), Some(cached.clone()));
+        assert!(open().is_err());
+        assert_eq!(find(), None);
+        assert_eq!(fs::read_to_string(&cached).unwrap(), "another file");
+
+        // Downloaded again next to it, as the cache isn't only Parrot's.
+        let local = models.path().join("model.gguf");
+        fs::write(&local, "model").unwrap();
+        assert_eq!(open().unwrap(), local);
+        assert!(cached.exists());
     }
 
     #[test]

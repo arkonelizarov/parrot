@@ -5,8 +5,8 @@ import { useSettings } from "@/hooks/useSettings";
 import { useUpdateStatus } from "@/hooks/useUpdateStatus";
 
 /**
- * Offers a newer Parrot for one click. With Auto-update on there is nothing to
- * click, unless Parrot isn't allowed to replace itself.
+ * Offers a newer Parrot for one click, where Auto-update is on but macOS doesn't
+ * let Parrot replace itself.
  */
 export const UpdateButton: React.FC = () => {
   const { t } = useTranslation();
@@ -14,9 +14,7 @@ export const UpdateButton: React.FC = () => {
   const status = useUpdateStatus();
   const auto = getSetting("auto_update") ?? false;
 
-  if (!status?.version || (auto && status.stage !== "by_hand")) return null;
-  if (status.stage === "installing")
-    return <span>{t("app.update.installing")}</span>;
+  if (!auto || !status?.version || status.stage !== "by_hand") return null;
   return (
     <button
       type="button"

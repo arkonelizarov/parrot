@@ -1,6 +1,6 @@
 [package]
 name = "handy"
-version = "0.4.2"
+version = "0.5.0"
 description = "Parrot"
 authors = ["cjpais"]
 edition = "2021"
@@ -50,21 +50,14 @@ rdev = { git = "https://github.com/rustdesk-org/rdev" }
 anyhow = "1.0.95"
 hound = "3.5.1"
 log = "0.4.25"
+# For a log file of our own; the version tauri-plugin-log uses.
+fern = "0.7.1"
 env_filter = "0.1.0"
 tokio = { version = "1.43.0", features = ["macros", "process", "sync", "time"] }
 earshot = "1.2.2"
 enigo = "0.6.1"
 # Feedback sounds. No `recording`: microphone capture is handy-recorder's.
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav", "flac", "mp3", "vorbis"] }
-# Decodes files for transcription. rodio's version, plus the M4A/MP4 (AAC,
-# ALAC) and AIFF support rodio leaves out.
-symphonia = { version = "0.5.5", features = ["aac", "alac", "isomp4", "mp3", "aiff"] }
-# Opus (most .ogg/.opus/.webm voice notes), which symphonia can't decode.
-# Builds libopus from source with cmake. 0.2 is the last for symphonia 0.5;
-# 0.2.3 and older drop 120 ms stereo packets (too small a buffer).
-symphonia-adapter-libopus = "0.2.9"
-# Resamples a decoded file to 16 kHz; the version handy-recorder already uses.
-rubato = "5"
 handy-recorder = "0.1.2"
 reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "deflate"] }
 futures-util = "0.3"
@@ -149,11 +142,6 @@ transcribe-cpp = { version = "0.6.0", default-features = false, features = [
 
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
 transcribe-cpp = { version = "0.6.0", default-features = false }
-# libopus's ARM runtime CPU probe (celt/arm/armcpu.c) sees clang-cl's _MSC_VER
-# and calls MSVC's __emit, which clang lacks; presuming NEON instead trips a
-# libopus CMake bug (celt_inner_prod_neon left undeclared). Build plain C:
-# decoding Opus files is cheap.
-opusic-sys = { version = "0.7", features = ["no-simd"] }
 
 # Whisper backend per macOS arch. Apple Silicon links the static Metal build.
 # Intel Macs are CPU-only: ggml-metal compiles its embedded shader library at

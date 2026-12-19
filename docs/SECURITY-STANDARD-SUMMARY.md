@@ -5,7 +5,7 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 ## Common to all Superdone apps
 
 - No analytics, no ads, no crash reports sent anywhere.
-- The app asks GitHub for its latest release and downloads it from there. With Auto-update off it still asks, so that it can offer the new version, but downloads nothing until you click Update.
+- The app asks GitHub for its latest release and downloads it from there. You can turn this off with Auto-update.
 - An update is installed only if it is signed by the same developer, notarized by Apple and newer than the installed version. The check is repeated right before the app is replaced.
 - Passwords, keys and what you type or dictate are never written to the log.
 - Every release is reviewed for security before it is published.
@@ -23,12 +23,12 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 - 2.3. Ordinary dictation is not sent anywhere.
 - 2.4. The AI gets only the text you dictated with an AI shortcut. It does not get the sound, the history or the screen.
 - 2.5. The answer of the AI is cleaned before it is pasted, and does not run anything by itself.
-- 2.6. A speech model that Parrot downloads is checked before Parrot opens it.
+- 2.6. A speech model from the catalog is checked before Parrot opens it.
 - 2.7. Parrot does not record what you type.
 
 ## 3. What is stored
 
-- 3.1. Texts and recordings, only on your Mac. You can limit how long they are kept, and delete them all at once.
+- 3.1. Texts and recordings, only on your Mac. You can limit how long they are kept, turn off keeping recordings, and delete everything at once.
 - 3.2. What you delete is removed from both the folder and the database, not just hidden.
 - 3.3. The AI key, in the Keychain, the protected storage of macOS.
 

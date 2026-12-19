@@ -45,31 +45,10 @@ pub struct SecureInputStatus {
     pub recorder_blocked: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Type)]
-pub struct KeyboardDiagnosticReport {
-    pub secure_input_enabled: bool,
-    pub culprit_pid: Option<i32>,
-    pub culprit_name: Option<String>,
-    /// Counts only — key identity is deliberately never captured.
-    pub key_down: u32,
-    pub key_up: u32,
-    pub flags_changed: u32,
-    pub mouse: u32,
-    pub duration_ms: u32,
-}
-
 #[tauri::command]
 #[specta::specta]
 pub fn get_secure_input_status(app: AppHandle) -> SecureInputStatus {
     imp::status(&app)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn run_keyboard_diagnostic(
-    duration_secs: Option<u32>,
-) -> Result<KeyboardDiagnosticReport, String> {
-    imp::run_diagnostic(duration_secs.unwrap_or(10).clamp(3, 30)).await
 }
 
 /// True if secure input is enabled right now (live check, macOS only).
@@ -618,54 +597,6 @@ mod imp {
             schedule_reconcile(app);
         }
     }
-
-    /// Count-only capture test for the debug window. Opens a short-lived
-    /// keyboard listener and tallies event kinds; key identity is never
-    /// inspected beyond the mouse/keyboard distinction, and nothing about
-    /// individual events is logged or returned.
-    pub async fn run_diagnostic(duration_secs: u32) -> Result<KeyboardDiagnosticReport, String> {
-        tauri::async_runtime::spawn_blocking(move || {
-            let listener = handy_keys::KeyboardListener::new()
-                .map_err(|e| format!("Failed to create keyboard listener: {e}"))?;
-
-            let enabled_at_start = is_enabled();
-            let start = Instant::now();
-            let deadline = start + Duration::from_secs(duration_secs as u64);
-            let (mut key_down, mut key_up, mut flags_changed, mut mouse) = (0u32, 0u32, 0u32, 0u32);
-
-            while Instant::now() < deadline {
-                match listener.try_recv() {
-                    Some(event) => match &event.key {
-                        Some(k) if is_mouse_key(k) => mouse += 1,
-                        Some(_) if event.is_key_down => key_down += 1,
-                        Some(_) => key_up += 1,
-                        None => flags_changed += 1,
-                    },
-                    None => std::thread::sleep(Duration::from_millis(10)),
-                }
-            }
-
-            let enabled = enabled_at_start || is_enabled();
-            let culprit = if enabled { lookup_culprit() } else { None };
-            info!(
-                "keyboard diagnostic: secure_input={} key_down={} key_up={} flags_changed={} mouse={}",
-                enabled, key_down, key_up, flags_changed, mouse
-            );
-
-            Ok(KeyboardDiagnosticReport {
-                secure_input_enabled: enabled,
-                culprit_pid: culprit.as_ref().map(|c| c.pid),
-                culprit_name: culprit.map(|c| c.name),
-                key_down,
-                key_up,
-                flags_changed,
-                mouse,
-                duration_ms: start.elapsed().as_millis() as u32,
-            })
-        })
-        .await
-        .map_err(|e| format!("Diagnostic task failed: {e}"))?
-    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -710,8 +641,4 @@ mod imp {
     pub fn unregister_cancel_fallback(_app: &AppHandle) {}
 
     pub fn reconcile_fallback(_app: &AppHandle) {}
-
-    pub async fn run_diagnostic(_duration_secs: u32) -> Result<KeyboardDiagnosticReport, String> {
-        Err("The keyboard diagnostic is only supported on macOS".to_string())
-    }
 }

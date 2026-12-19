@@ -41,7 +41,6 @@ struct MenuState<'a> {
     busy: bool,
     notices: Vec<String>,
     update: Option<String>,
-    installing: bool,
     recent: Vec<Recent<'a>>,
     auto_launch: bool,
     auto_update: bool,
@@ -199,9 +198,6 @@ fn state<'a>(
         .replace("{{keys}}", &keycaps(&inputs.shortcut)),
     };
     let version = |text: &str, version: &str| text.replace("{{version}}", version);
-    let by_click = inputs.update.offered(inputs.auto_update).is_some();
-    // With Auto-update on, its tip says so.
-    let installing = inputs.update.stage == UpdateStage::Installing && !inputs.auto_update;
     MenuState {
         title,
         hint,
@@ -209,11 +205,8 @@ fn state<'a>(
         notices,
         update: inputs
             .update
-            .version
-            .as_ref()
-            .filter(|_| by_click || installing)
+            .offered(inputs.auto_update)
             .map(|out| version(&strings.update_out, out)),
-        installing,
         recent: recent
             .iter()
             .map(|(id, line)| Recent { id: *id, line })
@@ -225,7 +218,6 @@ fn state<'a>(
             "quit": strings.quit,
             "cancel": strings.cancel,
             "update": strings.update,
-            "updating": strings.updating,
             "details": strings.details,
             "empty": strings.empty,
             "copy": strings.copy,
@@ -408,7 +400,7 @@ mod tests {
         let mut inputs = inputs();
         inputs.update.version = Some("2.0.0".into());
         let shown = json(&inputs, false);
-        assert_eq!(shown["update"], "Parrot 2.0.0 is out");
+        assert_eq!(shown["update"], serde_json::Value::Null);
         assert_eq!(shown["strings"]["autoUpdateOff"], "Auto-update off, 1.2.3");
         assert!(!shown.to_string().contains("{{"));
 

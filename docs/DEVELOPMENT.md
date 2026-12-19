@@ -12,8 +12,9 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Its own name, icon and identifier (`co.superdone.parrot`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier kept that name up to 0.3.1. The first start of a newer version takes over the old one's data (`src-tauri/src/renamed.rs`), and 0.3.1 is the only old version that accepts an update with the new identifier. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
 - Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
+- A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is open, or with one click (`src-tauri/src/updates.rs`).
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is open (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
 
 ## Build
 

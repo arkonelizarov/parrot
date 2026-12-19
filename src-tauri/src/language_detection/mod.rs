@@ -12,7 +12,7 @@ use specta::Type;
 use std::time::Duration;
 
 pub use detector::LanguageDetector;
-pub use policy::{DetectFallback, LanguageStatus, Plan};
+pub use policy::{DetectFallback, Plan};
 
 use crate::managers::model::ModelInfo;
 use crate::settings::AppSettings;
@@ -46,22 +46,6 @@ pub fn plan_for(settings: &AppSettings, model: Option<&ModelInfo>, streaming: bo
         &model_languages(model, streaming),
         settings.language_detection,
         detector_labels(),
-    )
-}
-
-/// What the language picker shows for `model`.
-pub fn status_for(
-    settings: &AppSettings,
-    model: Option<&ModelInfo>,
-    detector_ready: bool,
-) -> LanguageStatus {
-    policy::status(
-        &settings.selected_language,
-        &settings.spoken_languages,
-        &model_languages(model, model.is_some_and(|m| m.supports_streaming)),
-        settings.language_detection,
-        detector_labels(),
-        detector_ready,
     )
 }
 

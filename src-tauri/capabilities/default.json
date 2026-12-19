@@ -119,6 +119,7 @@
     "allow-update-history-limit",
     "allow-delete-all-history",
     "allow-get-history-stats",
+    "allow-change-keep-recordings-setting",
     "allow-update-recording-retention-period",
     "allow-get-active-notices",
     "allow-dismiss-notice"
