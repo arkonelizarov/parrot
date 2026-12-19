@@ -71,4 +71,4 @@ Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, qu
 
 ---
 
-<sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Parrot is not affiliated with or endorsed by Handy.</sub>
+<sub>Based on [Handy](https://github.com/cjpais/Handy) by CJ Pais · [Security](docs/SECURITY-STANDARD-SUMMARY.md) · [For developers](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · Parrot is not affiliated with or endorsed by Handy.</sub>
