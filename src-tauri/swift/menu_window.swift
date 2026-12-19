@@ -16,7 +16,6 @@ private struct MenuState: Decodable, Equatable {
     var busy = false
     var notices: [String] = []
     var update: String?
-    var installing = false
     var recent: [Recent] = []
     var autoLaunch = false
     var autoUpdate = false
@@ -80,8 +79,7 @@ private struct MenuView: View {
             }
             if let update = state.update {
                 line(update, symbol: "arrow.down.circle.fill",
-                     button: model.text(state.installing ? "updating" : "update"), action: "update")
-                    .disabled(state.installing)
+                     button: model.text("update"), action: "update")
             }
             if state.recent.isEmpty {
                 Text(model.text("empty")).font(.callout).foregroundStyle(.secondary)

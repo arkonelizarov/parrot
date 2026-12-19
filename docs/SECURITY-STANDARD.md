@@ -5,7 +5,7 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 ## Common to all Superdone apps
 
 - No analytics, no ads, no crash reports sent anywhere.
-- The app asks GitHub for its latest release and downloads it from there. With Auto-update off it still asks, so that it can offer the new version, but downloads nothing until you click Update.
+- The app asks GitHub for its latest release and downloads it from there. You can turn this off with Auto-update.
 - An update is installed only if it is signed by the same developer, notarized by Apple and newer than the installed version. The check is repeated right before the app is replaced.
 - Passwords, keys and what you type or dictate are never written to the log.
 - Every release is reviewed for security before it is published.
@@ -34,14 +34,14 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 
 ### History
 
-- 3.4. The person sees how much is stored, can limit how many recordings are kept or for how long, and can delete them all.
+- 3.4. The person sees how much is stored, can limit how many recordings are kept or for how long, can turn off keeping recordings, and can delete them all.
 - 3.5. What is deleted is gone from the folder and from the database, its free SQLite pages included. If deleting fails, the person is told.
 - 3.6. The name of a recording is accepted only as a plain file name, without a path.
 
 ### AI key
 
 - 3.7. The key is saved only in the Keychain.
-- 3.8. When a new key replaces an old one and can't be saved, the person is told.
+- 3.8. The old key is not deleted until the new one is saved, or the person is told.
 - 3.9. Plain http is allowed only to this same Mac.
 
 ### AI
@@ -55,12 +55,12 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 ### Typing into other apps
 
 - 3.15. Accessibility is used only to paste the text and for Parrot's own shortcuts.
-- 3.16. Keystrokes are not recorded. The keyboard diagnostic only counts them.
+- 3.16. Keystrokes are not recorded.
 - 3.17. While the text is being pasted, it is marked on the clipboard as hidden, so that clipboard managers skip it. After that it stays there as an ordinary copy if Copy last text is on, as it is at first. If it is off, the text or picture that was there before is put back.
 
 ### Models
 
-- 3.18. A model that Parrot downloads is checked against the SHA-256 in the app before it is first used.
+- 3.18. A model from the catalog is checked against the SHA-256 in the app before it is first used, also when the file was already on the disk: in the models folder or in the shared Hugging Face cache. A file that has changed is checked again.
 - 3.19. A download that was not checked does not count as ready, not even after a crash.
 
 ### Windows
@@ -81,7 +81,7 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 ## 5. What is stored
 
 - 5.1. The dictated texts, in a database.
-- 5.2. The voice recordings, in Parrot's folder.
+- 5.2. The voice recordings, in Parrot's folder, unless Voice recordings is off.
 - 5.3. The AI key, in the Keychain.
 - 5.4. The speech models.
 
@@ -100,6 +100,6 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 - [ ] 8.1. Ordinary dictation works without a network.
 - [ ] 8.2. Neither the key nor the text is in the log, also with detailed logging on.
 - [ ] 8.3. A deleted dictation is neither in the folder nor in the database.
-- [ ] 8.4. A download that does not match its SHA-256 is not loaded.
+- [ ] 8.4. A model that does not match its SHA-256 is not loaded.
 - [ ] 8.5. A new command is given only to the window that needs it.
 - [ ] 8.6. Control characters in an answer from the AI do no harm.

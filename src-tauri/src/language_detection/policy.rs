@@ -1,9 +1,6 @@
 //! Which language a transcription runs in. Ported from `autoLanguagePolicy`
 //! in `@handy-computer/models`, plus Handy's single-language and Always rules.
 
-use serde::Serialize;
-use specta::Type;
-
 use crate::managers::model::{canonical_language_code, effective_language, supported_code};
 use crate::settings::LanguageDetectionMode;
 
@@ -229,77 +226,9 @@ pub fn plan(
     }
 }
 
-/// What the language picker shows: the language a transcription will run in,
-/// or Auto when it's decided per transcription. Derived from [`plan`], so it
-/// can't disagree with what transcription does.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum LanguageStatus {
-    /// The language they picked.
-    Selected { language: String },
-    /// Decided per transcription: the model's own detection, or Handy's.
-    Auto,
-    /// Auto needs Handy's detector, which isn't downloaded; `fallback` (the
-    /// first preferred language) is used until it is.
-    DetectorMissing { fallback: String },
-    /// Auto can't work here; `language` is used instead.
-    AutoUnavailable {
-        language: String,
-        reason: AutoUnavailableReason,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum AutoUnavailableReason {
-    /// Only one of their languages (or only one at all) fits the model.
-    OneLanguage,
-    /// The detector can't identify these spoken languages.
-    Undetectable { languages: Vec<String> },
-    /// None of their languages fit the model.
-    NoMatch,
-}
-
-pub fn status(
-    intent: &str,
-    preferred: &[String],
-    model: &ModelLanguages,
-    mode: LanguageDetectionMode,
-    labels: &[String],
-    detector_ready: bool,
-) -> LanguageStatus {
-    let explicit = intent != "auto"
-        && (model.languages.is_empty() || supported_code(intent, model.languages).is_some());
-    match plan(intent, preferred, model, mode, labels) {
-        Plan::Native => LanguageStatus::Auto,
-        Plan::Detect {
-            languages,
-            fallback: DetectFallback::FirstLanguage,
-            ..
-        } if !detector_ready => LanguageStatus::DetectorMissing {
-            fallback: languages[0].clone(),
-        },
-        Plan::Detect { .. } => LanguageStatus::Auto,
-        Plan::Fixed { language, .. } if explicit => LanguageStatus::Selected { language },
-        Plan::Fixed { language, .. } => LanguageStatus::AutoUnavailable {
-            reason: match auto_language(model, preferred, labels) {
-                AutoLanguage::Undetectable { undetectable, .. } => {
-                    AutoUnavailableReason::Undetectable {
-                        languages: undetectable,
-                    }
-                }
-                AutoLanguage::NoMatch => AutoUnavailableReason::NoMatch,
-                _ => AutoUnavailableReason::OneLanguage,
-            },
-            language,
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use AutoUnavailableReason::{NoMatch, OneLanguage, Undetectable};
     use DetectFallback::{FirstLanguage, Native};
     use LanguageDetectionMode::{Always, WhenNeeded};
     use LanguageSource::{Fallback, Model, Selected};
@@ -397,30 +326,5 @@ mod tests {
         let streaming = model(&languages, true, true);
         assert_eq!(plan_on(&streaming, "auto", "en de", Always), Plan::Native);
         assert_eq!(plan_on(&streaming, "auto", "en", Always), Plan::Native);
-    }
-
-    #[test]
-    fn status_shows_what_transcription_does() {
-        let languages = codes("en de fr yue");
-        let canary = model(&languages, false, false);
-        let labels = codes(LABELS);
-        let auto = |spoken: &str, ready| {
-            status("auto", &codes(spoken), &canary, WhenNeeded, &labels, ready)
-        };
-        let unavailable = |language: &str, reason| LanguageStatus::AutoUnavailable {
-            language: language.into(),
-            reason,
-        };
-        let missing = LanguageStatus::DetectorMissing {
-            fallback: "de".into(),
-        };
-        let undetectable = Undetectable {
-            languages: codes("yue"),
-        };
-        assert_eq!(auto("de en", true), LanguageStatus::Auto);
-        assert_eq!(auto("de en", false), missing);
-        assert_eq!(auto("fr ja", true), unavailable("fr", OneLanguage));
-        assert_eq!(auto("yue en", true), unavailable("yue", undetectable));
-        assert_eq!(auto("ja", true), unavailable("en", NoMatch));
     }
 }

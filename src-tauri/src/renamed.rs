@@ -12,7 +12,7 @@ use tauri::AppHandle;
 use crate::{portable, secrets, settings, shortcut};
 
 const OLD: &str = "co.superdone.say";
-const NEW: &str = "co.superdone.parrot";
+pub const NEW: &str = "co.superdone.parrot";
 
 /// In the data folder from the move until the user has allowed Parrot again. It
 /// says what is known about Auto-launch.

@@ -1,4 +1,4 @@
-use crate::managers::model::{ModelInfo, ModelManager, RetiredModel, LANGUAGE_DETECTOR_ID};
+use crate::managers::model::{ModelInfo, ModelManager};
 use crate::managers::transcription::{ModelStateEvent, TranscriptionManager};
 use crate::notices::{self, NoticeSource};
 use crate::settings::{get_settings, write_settings, ModelUnloadTimeout};
@@ -12,15 +12,6 @@ pub async fn get_available_models(
     model_manager: State<'_, Arc<ModelManager>>,
 ) -> Result<Vec<ModelInfo>, String> {
     Ok(model_manager.get_available_models())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_model_info(
-    model_manager: State<'_, Arc<ModelManager>>,
-    model_id: String,
-) -> Result<Option<ModelInfo>, String> {
-    Ok(model_manager.get_model_info(&model_id))
 }
 
 /// Re-scan local sources (custom models dir + shared HF cache) for models added
@@ -62,54 +53,6 @@ pub async fn download_model(
     result
 }
 
-/// Whether the language detector is on disk.
-#[tauri::command]
-#[specta::specta]
-pub fn is_language_detector_downloaded(model_manager: State<'_, Arc<ModelManager>>) -> bool {
-    model_manager.language_detector_path().is_some()
-}
-
-/// Download the language detector on its own. Progress, completion,
-/// cancellation and failure use the model download events under
-/// `LANGUAGE_DETECTOR_ID`.
-#[tauri::command]
-#[specta::specta]
-pub async fn download_language_detector(
-    app_handle: AppHandle,
-    model_manager: State<'_, Arc<ModelManager>>,
-) -> Result<(), String> {
-    let result = model_manager
-        .download_language_detector()
-        .await
-        .map_err(|e| e.to_string());
-    if let Err(ref error) = result {
-        error!("Language detector download failed: {}", error);
-        let _ = app_handle.emit(
-            "model-download-failed",
-            serde_json::json!({ "model_id": LANGUAGE_DETECTOR_ID, "error": error }),
-        );
-    }
-    result
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_retired_models(model_manager: State<'_, Arc<ModelManager>>) -> Vec<RetiredModel> {
-    model_manager.get_retired_models()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn delete_retired_model(
-    model_manager: State<'_, Arc<ModelManager>>,
-    model_id: String,
-) -> Result<(), String> {
-    model_manager.delete_retired_model(&model_id).map_err(|e| {
-        error!("Retired model delete failed for {}: {}", model_id, e);
-        e.to_string()
-    })
-}
-
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_model(
@@ -121,7 +64,6 @@ pub async fn delete_model(
     // If deleting the active model, unload it and clear the setting
     let settings = get_settings(&app_handle);
     if settings.selected_model == model_id {
-        transcription_manager.ensure_model_unlocked()?;
         // Waits for the worker to exit (behind any transcription in progress)
         // before the file is deleted, so keep it off the async workers.
         let tm = Arc::clone(&transcription_manager);
@@ -151,7 +93,6 @@ pub async fn delete_model(
 pub fn switch_active_model(app: &AppHandle, model_id: &str) -> Result<(), String> {
     let model_manager = app.state::<Arc<ModelManager>>();
     let transcription_manager = app.state::<Arc<TranscriptionManager>>();
-    transcription_manager.ensure_model_unlocked()?;
 
     // Atomically claim the loading slot — prevents concurrent model loads
     // from tray double-clicks or overlapping commands. The guard resets the
@@ -232,24 +173,6 @@ pub async fn set_active_model(
 pub async fn get_current_model(app_handle: AppHandle) -> Result<String, String> {
     let settings = get_settings(&app_handle);
     Ok(settings.selected_model)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_transcription_model_status(
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
-) -> Result<Option<String>, String> {
-    Ok(transcription_manager.get_current_model())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn is_model_loading(
-    transcription_manager: State<'_, Arc<TranscriptionManager>>,
-) -> Result<bool, String> {
-    // Check if transcription manager has a loaded model
-    let current_model = transcription_manager.get_current_model();
-    Ok(current_model.is_none())
 }
 
 #[tauri::command]

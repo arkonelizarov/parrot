@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { commands, events, type HistoryEntry } from "@/bindings";
 import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
+import { Switch } from "@/components/ui/Switch";
 import { useSettings } from "@/hooks/useSettings";
 import { notify } from "@/stores/noticeStore";
 import { formatDateTime } from "@/utils/dateFormat";
@@ -92,6 +93,23 @@ const Keep: React.FC = () => {
   );
 };
 
+/** Whether new dictations keep the voice too. The texts are kept either way. */
+const Recordings: React.FC = () => {
+  const { t } = useTranslation();
+  const { getSetting, updateSetting, isUpdating } = useSettings();
+  return (
+    <div className="flex min-h-[32px] items-center justify-between gap-4 px-[14px] py-[6px]">
+      <span className="text-sm">{t("app.history.recordings")}</span>
+      <Switch
+        ariaLabel={t("app.history.recordings")}
+        checked={getSetting("keep_recordings") ?? true}
+        disabled={isUpdating("keep_recordings")}
+        onChange={(on) => void updateSetting("keep_recordings", on)}
+      />
+    </div>
+  );
+};
+
 const textButton =
   "cursor-pointer rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
@@ -106,6 +124,7 @@ const Header: React.FC<{ count: number | null; onDeleteAll: () => void }> = ({
   return (
     <div className="mb-[14px] divide-y divide-line rounded-[10px] border border-line bg-card">
       <Keep />
+      <Recordings />
       <div className="flex min-h-[40px] items-center justify-between gap-4 px-[14px] py-[6px]">
         {asking ? (
           <>
@@ -268,12 +287,14 @@ const Entry: React.FC<{
           {formatDateTime(String(entry.timestamp), i18n.language)}
         </span>
         <span className="-me-1.5 flex">
-          <IconButton
-            label={t(playing ? "app.history.pause" : "app.history.play")}
-            onClick={onPlay}
-          >
-            {playing ? <Pause size={15} /> : <Play size={15} />}
-          </IconButton>
+          {entry.file_name && (
+            <IconButton
+              label={t(playing ? "app.history.pause" : "app.history.play")}
+              onClick={onPlay}
+            >
+              {playing ? <Pause size={15} /> : <Play size={15} />}
+            </IconButton>
+          )}
           {text && (
             <IconButton
               label={t(copied ? "app.history.copied" : "app.history.copy")}

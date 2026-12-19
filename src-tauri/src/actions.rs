@@ -217,6 +217,23 @@ fn non_blank_post_processed_text(text: String) -> Option<String> {
     }
 }
 
+async fn wait_for<F: std::future::Future>(work: Option<F>) -> Option<F::Output> {
+    match work {
+        Some(work) => Some(work.await),
+        None => None,
+    }
+}
+
+/// An entry is there for its text or its recording. One whose recording should have
+/// been saved and wasn't is left out, as before there was a choice.
+fn belongs_in_history(keeps_voice: bool, wav_saved: bool, text: &str) -> bool {
+    if keeps_voice {
+        wav_saved
+    } else {
+        !text.trim().is_empty()
+    }
+}
+
 async fn complete_unless_cancelled<F, C>(operation: F, is_cancelled: C) -> Option<F::Output>
 where
     F: Future,
@@ -807,16 +824,25 @@ impl ShortcutAction for TranscribeAction {
                     tm.cancel_stream();
                     finish_without_text(&ah, input_silent, 0, stop_time);
                 } else {
-                    // Save WAV concurrently with transcription
                     let sample_count = samples.len();
-                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp_millis());
+                    // With recordings off, the voice never gets to the disk, and
+                    // the entry in History names no file.
+                    let keeps_voice = get_settings(&ah).keep_recordings;
+                    let file_name = if keeps_voice {
+                        format!("handy-{}.wav", chrono::Utc::now().timestamp_millis())
+                    } else {
+                        String::new()
+                    };
                     // Deleted unless it gets into History.
-                    let recording = hm.new_recording(&file_name);
+                    let recording = keeps_voice.then(|| hm.new_recording(&file_name));
+                    // Save WAV concurrently with transcription
                     let wav_path = hm.recordings_dir().join(&file_name);
-                    let wav_path_for_verify = wav_path.clone();
-                    let samples_for_wav = samples.clone();
-                    let wav_handle = tauri::async_runtime::spawn_blocking(move || {
-                        crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                    let wav_handle = keeps_voice.then(|| {
+                        let wav_path = wav_path.clone();
+                        let samples_for_wav = samples.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                        })
                     });
 
                     // Transcribe concurrently with WAV save: the live decode's
@@ -827,12 +853,10 @@ impl ShortcutAction for TranscribeAction {
                     let transcription_result = tm.transcribe_recording(samples);
 
                     // Await WAV save and verify
-                    let wav_saved = match wav_handle.await {
-                        Ok(Ok(())) => {
-                            match crate::audio_toolkit::verify_wav_file(
-                                &wav_path_for_verify,
-                                sample_count,
-                            ) {
+                    let wav_saved = match wait_for(wav_handle).await {
+                        None => false,
+                        Some(Ok(Ok(()))) => {
+                            match crate::audio_toolkit::verify_wav_file(&wav_path, sample_count) {
                                 Ok(()) => true,
                                 Err(e) => {
                                     error!("WAV verification failed: {}", e);
@@ -840,11 +864,11 @@ impl ShortcutAction for TranscribeAction {
                                 }
                             }
                         }
-                        Ok(Err(e)) => {
+                        Some(Ok(Err(e))) => {
                             error!("Failed to save WAV file: {}", e);
                             false
                         }
-                        Err(e) => {
+                        Some(Err(e)) => {
                             error!("WAV save task panicked: {}", e);
                             false
                         }
@@ -894,8 +918,7 @@ impl ShortcutAction for TranscribeAction {
                                 return;
                             }
 
-                            // Save to history if WAV was saved
-                            if wav_saved {
+                            if belongs_in_history(keeps_voice, wav_saved, &transcription) {
                                 match hm.save_entry(
                                     file_name,
                                     transcription,
@@ -904,7 +927,7 @@ impl ShortcutAction for TranscribeAction {
                                     processed.post_process_prompt.clone(),
                                     language,
                                 ) {
-                                    Ok(_) => recording.keep(),
+                                    Ok(_) => recording.into_iter().for_each(|r| r.keep()),
                                     Err(err) => error!("Failed to save history entry: {}", err),
                                 }
                             }
@@ -1044,7 +1067,7 @@ impl ShortcutAction for TranscribeAction {
                                     None,
                                     None,
                                 ) {
-                                    Ok(_) => recording.keep(),
+                                    Ok(_) => recording.into_iter().for_each(|r| r.keep()),
                                     Err(save_err) => {
                                         error!("Failed to save failed history entry: {}", save_err)
                                     }
@@ -1139,9 +1162,9 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
 #[cfg(test)]
 mod tests {
     use super::{
-        complete_unless_cancelled, is_blank_transcription, non_blank_post_processed_text,
-        post_process_transcription, should_use_streaming_overlay, strip_invisible_chars,
-        strip_think_block, AiFailure, PostProcessOutcome, Rewrite,
+        belongs_in_history, complete_unless_cancelled, is_blank_transcription,
+        non_blank_post_processed_text, post_process_transcription, should_use_streaming_overlay,
+        strip_invisible_chars, strip_think_block, AiFailure, PostProcessOutcome, Rewrite,
     };
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1197,6 +1220,15 @@ mod tests {
             Rewrite::Clean,
             transcription,
         ))
+    }
+
+    #[test]
+    fn history_takes_a_text_without_a_voice_only_when_that_was_chosen() {
+        assert!(belongs_in_history(true, true, "Hello"));
+        assert!(belongs_in_history(true, true, ""));
+        assert!(!belongs_in_history(true, false, "Hello"));
+        assert!(belongs_in_history(false, false, "Hello"));
+        assert!(!belongs_in_history(false, false, " "));
     }
 
     #[test]

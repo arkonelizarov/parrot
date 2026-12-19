@@ -22,7 +22,7 @@ Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk,
 
 You see your words while you speak, and the last text stays on the clipboard. If the AI doesn't answer, Parrot pastes what you said and tells you why.
 
-**History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it. The last three texts are also in the menu bar.
+**History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it, or switch **Voice recordings** off to keep only the texts. The last three texts are also in the menu bar.
 
 ## Private by design
 
@@ -39,7 +39,7 @@ You can change every shortcut, and the prompt behind each AI one. Parrot needs a
 
 ## Update
 
-Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and its window is closed. To get it right away, click **Update** at the bottom of the window or in the menu bar. You can also switch **Auto-update** off and only get the button. Your settings, history and permissions stay.
+Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and its window is closed. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot doesn't contact GitHub at all. Your settings, history and permissions stay.
 
 Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key. If Login Items in System Settings still lists Say, remove it there.
 

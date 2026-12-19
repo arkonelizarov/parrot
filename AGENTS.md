@@ -58,7 +58,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `lib.rs` - Main entry point, Tauri setup, manager initialization
 - `managers/` - Core business logic:
   - `audio.rs` - Audio recording and device management
-  - `model.rs` - Model downloading and management
+  - `model.rs` - Model downloading and management; `model/checked.rs` compares files with the catalog before first use
   - `transcription.rs` - Speech-to-text processing pipeline
   - `history.rs` - Transcription history storage
 - `audio_toolkit/` - Low-level audio processing:
@@ -72,7 +72,8 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `renamed.rs` - Takes over what Parrot kept as `co.superdone.say`, up to 0.3.1
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
-- `updates.rs` - Checks GitHub for a newer Parrot and installs it by itself while nobody is using the app
+- `updates.rs` - With Auto-update on, checks GitHub for a newer Parrot and installs it by itself while nobody is using the app. With it off, nothing may contact GitHub
+- `log_file.rs` - The log on macOS, never readable by other users of the Mac
 - `reopen.rs` - Starts Parrot again after an update and makes sure that it runs (macOS)
 - `tray.rs` - The menu bar icon, and its menu on Windows and Linux
 - `menu_window.rs` - The window under the menu bar icon on macOS, drawn in `swift/menu_window.swift`

@@ -14,6 +14,8 @@ mod helpers;
 mod input;
 mod language_detection;
 mod llm_client;
+#[cfg(target_os = "macos")]
+mod log_file;
 mod managers;
 mod memory;
 #[cfg(target_os = "macos")]
@@ -57,7 +59,6 @@ use managers::audio::AudioRecordingManager;
 use managers::history::HistoryManager;
 use managers::model::ModelManager;
 use managers::transcription::TranscriptionManager;
-use managers::transcription_jobs::TranscriptionJobManager;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -348,7 +349,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     app_handle.manage(transcription_manager.clone());
     app_handle.manage(history_manager.clone());
     app_handle.manage(tray::TrayState::new());
-    app_handle.manage(TranscriptionJobManager::new(app_handle));
 
     // Note: Shortcuts are NOT initialized here.
     // The frontend is responsible for calling the `initialize_shortcuts` command
@@ -482,13 +482,6 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
-}
-
-/// Whether `--no-tray` was passed; the settings page then treats the tray as off.
-#[tauri::command]
-#[specta::specta]
-fn is_no_tray_flag_set(app: AppHandle) -> bool {
-    app.state::<CliArgs>().no_tray
 }
 
 #[tauri::command]
@@ -742,6 +735,24 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+const MAX_LOG_SIZE: u32 = 500_000;
+
+/// Where `app_log_dir` is too. Only on macOS, where it keeps the file closed to others.
+fn own_log_file() -> Option<TargetKind> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::path::PathBuf::from(std::env::var_os("HOME")?)
+            .join("Library/Logs")
+            .join(renamed::NEW)
+            .join("handy.log");
+        let file = log_file::LogFile::new(path, MAX_LOG_SIZE.into());
+        let file: Box<dyn std::io::Write + Send> = Box::new(file);
+        Some(TargetKind::Dispatch(fern::Dispatch::new().chain(file)))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 pub fn run(mut cli_args: CliArgs) {
     // Avoid ggml-metal residency-set teardown assertions when a native engine
     // outlives the Tauri shutdown sequence (#1902). This must happen before
@@ -799,7 +810,6 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_paste_delay_after_ms_setting,
             shortcut::change_reliable_paste_setting,
             shortcut::change_paste_method_setting,
-            shortcut::get_available_typing_tools,
             shortcut::change_typing_tool_setting,
             shortcut::change_clipboard_handling_setting,
             shortcut::change_auto_submit_setting,
@@ -817,9 +827,6 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_post_process_model_setting,
             shortcut::set_post_process_provider,
             shortcut::fetch_post_process_models,
-            shortcut::add_post_process_prompt,
-            shortcut::update_post_process_prompt,
-            shortcut::delete_post_process_prompt,
             shortcut::set_post_process_selected_prompt,
             shortcut::update_custom_words,
             shortcut::suspend_all_bindings,
@@ -838,90 +845,57 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_auto_update_setting,
             shortcut::change_show_whats_new_on_update_setting,
             shortcut::change_whats_new_last_seen_version_setting,
-            shortcut::change_keyboard_implementation_setting,
-            shortcut::get_keyboard_implementation,
             shortcut::change_show_tray_icon_setting,
             shortcut::change_transcribe_accelerator_setting,
             shortcut::change_transcribe_gpu_device,
-            shortcut::get_available_accelerators,
             shortcut::handy_keys::start_handy_keys_recording,
             shortcut::handy_keys::stop_handy_keys_recording,
             secure_input::get_secure_input_status,
-            secure_input::run_keyboard_diagnostic,
             updates::get_update_status,
             updates::install_update,
             show_main_window_command,
-            is_no_tray_flag_set,
             commands::cancel_operation,
-            commands::is_portable,
             commands::is_update_checks_locked,
-            commands::get_app_dir_path,
             commands::get_app_settings,
             commands::get_default_settings,
-            commands::get_log_dir_path,
             commands::set_log_level,
             commands::open_recordings_folder,
-            commands::open_log_dir,
-            commands::open_app_data_dir,
-            commands::check_apple_intelligence_available,
             commands::initialize_enigo,
             commands::initialize_shortcuts,
             commands::complete_onboarding,
             commands::models::get_available_models,
-            commands::models::get_model_info,
             commands::models::download_model,
-            commands::models::download_language_detector,
-            commands::models::is_language_detector_downloaded,
             commands::models::delete_model,
-            commands::models::get_retired_models,
-            commands::models::delete_retired_model,
             commands::models::cancel_download,
             commands::models::set_active_model,
             commands::models::get_current_model,
-            commands::models::get_transcription_model_status,
-            commands::models::is_model_loading,
             commands::models::rescan_local_models,
             commands::audio::update_microphone_mode,
-            commands::audio::get_microphone_mode,
             commands::audio::get_windows_microphone_permission_status,
             commands::audio::open_microphone_privacy_settings,
             commands::audio::get_available_microphones,
             commands::audio::set_selected_microphone,
-            commands::audio::get_selected_microphone,
             commands::audio::get_available_output_devices,
             commands::audio::set_selected_output_device,
-            commands::audio::get_selected_output_device,
             commands::audio::play_test_sound,
             commands::audio::check_custom_sounds,
             commands::audio::set_clamshell_microphone,
-            commands::audio::get_clamshell_microphone,
-            commands::audio::is_recording,
-            commands::audio::get_microphone_channels,
             commands::audio::set_selected_channel,
             commands::audio::change_airpods_mode_setting,
-            commands::transcription::set_model_unload_timeout,
-            commands::transcription::get_model_load_status,
-            commands::transcription::get_language_status,
-            commands::transcription::unload_model_manually,
             commands::history::get_history_entries,
-            commands::history::toggle_history_entry_saved,
             commands::history::get_audio_file_path,
             commands::history::delete_history_entry,
-            commands::history::retry_history_entry_transcription,
-            commands::history::cancel_history_entry_transcription,
-            commands::history::transcribe_file,
             commands::history::update_history_limit,
             commands::history::delete_all_history,
             commands::history::get_history_stats,
             commands::history::update_recording_retention_period,
-            helpers::clamshell::is_laptop,
+            commands::history::change_keep_recordings_setting,
             notices::get_active_notices,
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
         ])
         .events(collect_events![
             managers::history::HistoryUpdatePayload,
-            managers::transcription_jobs::TranscriptionJob,
             managers::transcription::StreamTextEvent,
             managers::transcription::StreamPhaseEvent,
             transcription_coordinator::RecordingStateEvent,
@@ -952,7 +926,7 @@ pub fn run(mut cli_args: CliArgs) {
         .plugin(
             LogBuilder::new()
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
-                .max_file_size(500_000)
+                .max_file_size(MAX_LOG_SIZE.into())
                 .rotation_strategy(RotationStrategy::KeepOne)
                 .clear_targets()
                 .targets([
@@ -976,9 +950,9 @@ pub fn run(mut cli_args: CliArgs) {
                             file_name: Some("handy".into()),
                         }
                     } else {
-                        TargetKind::LogDir {
+                        own_log_file().unwrap_or(TargetKind::LogDir {
                             file_name: Some("handy".into()),
-                        }
+                        })
                     })
                     .filter(|metadata| {
                         let file_level = FILE_LOG_LEVEL.load(Ordering::Relaxed);

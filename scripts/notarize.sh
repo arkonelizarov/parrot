@@ -10,7 +10,8 @@ TEAM=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')
 [ -n "$TEAM" ] && [ "$TEAM" != "not set" ] || { echo "Sign the app with a developer certificate first"; exit 1; }
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+UNREGISTER=$(cd "$(dirname "$0")" && pwd)/unregister.sh
+trap '"$UNREGISTER" "$APP" "$WORK/Parrot.xcarchive/Products/Applications/Parrot.app" "$WORK/app/Parrot.app"; rm -rf "$WORK"' EXIT
 ARCHIVE=$WORK/Parrot.xcarchive
 mkdir -p "$ARCHIVE/Products/Applications"
 ditto "$APP" "$ARCHIVE/Products/Applications/Parrot.app"

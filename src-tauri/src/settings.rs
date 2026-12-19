@@ -490,6 +490,9 @@ pub struct AppSettings {
     pub history_limit: usize,
     #[serde(default = "default_recording_retention_period")]
     pub recording_retention_period: RecordingRetentionPeriod,
+    /// Whether the voice is saved with the text in History.
+    #[serde(default = "default_keep_recordings")]
+    pub keep_recordings: bool,
     #[serde(default)]
     pub paste_method: PasteMethod,
     #[serde(default)]
@@ -718,6 +721,10 @@ fn default_auto_submit() -> bool {
 
 fn default_history_limit() -> usize {
     1000
+}
+
+fn default_keep_recordings() -> bool {
+    true
 }
 
 fn default_recording_retention_period() -> RecordingRetentionPeriod {
@@ -1066,6 +1073,7 @@ pub fn get_default_settings() -> AppSettings {
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
         recording_retention_period: default_recording_retention_period(),
+        keep_recordings: default_keep_recordings(),
         paste_method: PasteMethod::default(),
         clipboard_handling: ClipboardHandling::default(),
         auto_submit: default_auto_submit(),

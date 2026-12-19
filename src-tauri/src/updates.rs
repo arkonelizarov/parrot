@@ -1,7 +1,7 @@
-//! Keeps Parrot up to date. It asks GitHub for the latest release now and then,
-//! and at once when Auto-update is turned on. While that is on, a newer release is
+//! Keeps Parrot up to date while Auto-update is on. It asks GitHub for the latest
+//! release at once when that is turned on, and then now and again. A newer one is
 //! downloaded right away and put in place as soon as nobody is using the app. While
-//! it is off, the window and the tray offer the release for one click.
+//! Auto-update is off, nothing here contacts GitHub, and no update is offered.
 //! `scripts/release.sh` publishes the feed this reads.
 
 #[cfg(target_os = "macos")]
@@ -71,14 +71,12 @@ pub enum UpdateStage {
 }
 
 impl UpdateStatus {
-    /// The version to offer for a click. Auto-update needs none.
+    /// The version to offer for a click: only where Auto-update is on and can't
+    /// install it by itself.
     pub fn offered(&self, auto_update: bool) -> Option<&str> {
-        let by_click = match self.stage {
-            UpdateStage::Installing => false,
-            UpdateStage::ByHand => true,
-            _ => !auto_update,
-        };
-        self.version.as_deref().filter(|_| by_click)
+        self.version
+            .as_deref()
+            .filter(|_| auto_update && self.stage == UpdateStage::ByHand)
     }
 }
 
@@ -161,8 +159,46 @@ pub fn check_now(app: &AppHandle) {
     }
 }
 
-/// Looks for updates for as long as Parrot runs. Never in a debug build, which an
-/// update would replace.
+/// Forgets what was found, for when Auto-update is turned off. A check or a download
+/// under way sees the setting by itself and stops, see [`unless_turned_off`].
+pub fn turned_off(app: &AppHandle) {
+    if app.try_state::<UpdateState>().is_some() {
+        begin(app, UpdateStage::Idle);
+        change(app, |status| {
+            if status.stage != UpdateStage::Installing {
+                status.version = None;
+            }
+        });
+    }
+}
+
+/// Drops `work`, and with it the connection to GitHub, once Auto-update is off.
+async fn unless_turned_off<T>(
+    app: &AppHandle,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    let off = async {
+        while auto_update_is_on(app) {
+            tokio::time::sleep(WAIT_STEP).await;
+        }
+    };
+    unless(off, work).await
+}
+
+/// `None` if `stop` came first.
+async fn unless<T>(
+    stop: impl std::future::Future<Output = ()>,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = stop => None,
+        result = work => Some(result),
+    }
+}
+
+/// Looks for updates for as long as Parrot runs and Auto-update is on. Never in a
+/// debug build, which an update would replace.
 pub fn watch(app: &AppHandle) {
     if cfg!(debug_assertions) {
         return;
@@ -178,9 +214,7 @@ pub fn watch(app: &AppHandle) {
         let mut wait = CHECK_EVERY;
         let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
-            if settings::update_checks_effectively_enabled(&settings::get_settings(&app))
-                && (asked || is_due(checked, wait, SystemTime::now()))
-            {
+            if auto_update_is_on(&app) && (asked || is_due(checked, wait, SystemTime::now())) {
                 if asked {
                     tries.start_over();
                 }
@@ -309,7 +343,7 @@ fn is_writable(path: &Path) -> bool {
         .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
 }
 
-/// One check, and the update if Auto-update is on. Returns `false` if it should be
+/// One check, and the update if there is one. Returns `false` if it should be
 /// tried again soon. Failing only shows in the tip of Auto-update.
 async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
     // Not over an update that a click has started.
@@ -321,7 +355,11 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
         .checks
         .fetch_add(1, Ordering::SeqCst)
         + 1;
-    let update = match find(app).await {
+    let Some(found) = unless_turned_off(app, find(app)).await else {
+        turned_off(app);
+        return true;
+    };
+    let update = match found {
         Ok(Some(update)) => update,
         Ok(None) => {
             finish_check(app, UpdateStage::UpToDate, Some(None));
@@ -336,9 +374,7 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
     };
     let version = update.version.clone();
     info!("Parrot {version} is out");
-    let stage = if !auto_update_is_on(app) {
-        UpdateStage::Idle
-    } else if !can_replace_itself() {
+    let stage = if !can_replace_itself() {
         if needs_move() {
             UpdateStage::NeedsMove
         } else {
@@ -349,18 +385,26 @@ async fn look(app: &AppHandle, tries: &mut Tries) -> bool {
     } else {
         UpdateStage::Installing
     };
-    if !finish_check(app, stage, Some(Some(version))) || stage != UpdateStage::Installing {
+    if !finish_check(app, stage, Some(Some(version))) {
+        return true;
+    }
+    if stage != UpdateStage::Installing {
+        // It may have been turned off just before this was shown.
+        if !auto_update_is_on(app) {
+            turned_off(app);
+        }
         return true;
     }
 
-    let installed = match download(&update).await {
-        Ok(bytes) => replace_and_restart(app, &update, bytes, Start::ByItself).await,
-        Err(e) => Err(e),
+    let installed = match unless_turned_off(app, download(&update)).await {
+        Some(Ok(bytes)) => replace_and_restart(app, &update, bytes, Start::ByItself).await,
+        Some(Err(e)) => Err(e),
+        None => Ok(()),
     };
     match installed {
         Ok(()) => {
-            debug!("Auto-update was turned off, the update stays");
-            change(app, |status| status.stage = UpdateStage::Idle);
+            debug!("Auto-update was turned off, so the update is dropped");
+            change(app, |status| *status = UpdateStatus::default());
             true
         }
         Err(e) => {
@@ -458,29 +502,32 @@ fn fits_this_system(release: &serde_json::Value, system: &str) -> bool {
 }
 
 /// Installs the latest release and starts it, for a click. Does nothing if that's
-/// already under way.
+/// already under way, or if Auto-update is off.
 pub fn install(app: &AppHandle) {
-    if !begin(app, UpdateStage::Installing) {
+    if !auto_update_is_on(app) || !begin(app, UpdateStage::Installing) {
         return;
     }
     notices::clear(app, NoticeSource::Update);
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = match find(&app).await {
-            Ok(Some(update)) => match download(&update).await {
-                Ok(bytes) => replace_and_restart(&app, &update, bytes, Start::ByClick).await,
-                Err(e) => Err(e),
+        let result = match unless_turned_off(&app, find(&app)).await {
+            Some(Ok(Some(update))) => match unless_turned_off(&app, download(&update)).await {
+                Some(Ok(bytes)) => replace_and_restart(&app, &update, bytes, Start::ByClick).await,
+                Some(Err(e)) => Err(e),
+                None => Ok(()),
             },
-            Ok(None) => {
-                change(&app, |status| *status = UpdateStatus::default());
-                Ok(())
-            }
-            Err(e) => Err(e),
+            Some(Err(e)) => Err(e),
+            Some(Ok(None)) | None => Ok(()),
         };
+        // Only still here if there is nothing to install any more, or it failed.
+        if result.is_ok() {
+            change(&app, |status| *status = UpdateStatus::default());
+        }
         if let Err(e) = result {
             warn!("Could not update: {e}");
-            change(&app, |status| status.stage = UpdateStage::Idle);
+            // Still there for another click.
+            change(&app, |status| status.stage = UpdateStage::ByHand);
             notices::raise(
                 &app,
                 Notice::new(NoticeCode::UpdateFailed, NoticeSource::Update)
@@ -554,7 +601,7 @@ fn may_restart(app: &AppHandle, start: Start) -> bool {
 /// Returns `false` if Auto-update was turned off meanwhile.
 async fn wait_for_restart(app: &AppHandle, start: Start) -> bool {
     loop {
-        if start == Start::ByItself && !auto_update_is_on(app) {
+        if !auto_update_is_on(app) {
             return false;
         }
         if may_restart(app, start) {
@@ -646,7 +693,7 @@ async fn replace_and_restart(
         // Once more, because the wait may have been long.
         bytes = verified(update, bytes).await?;
         // That takes a moment, in which a dictation could start.
-        if may_restart(app, start) && (start == Start::ByClick || auto_update_is_on(app)) {
+        if may_restart(app, start) && auto_update_is_on(app) {
             break;
         }
     }
@@ -882,13 +929,38 @@ mod tests {
             stage,
         };
         use UpdateStage::*;
-        for stage in [Idle, Checking, Failed, NeedsMove] {
+        for stage in [Idle, Checking, Installing, Failed, NeedsMove] {
             assert_eq!(status(stage).offered(true), None, "{stage:?}");
-            assert_eq!(status(stage).offered(false), Some("1.0.1"), "{stage:?}");
+            assert_eq!(status(stage).offered(false), None, "{stage:?}");
         }
         assert_eq!(status(ByHand).offered(true), Some("1.0.1"));
-        assert_eq!(status(Installing).offered(false), None);
-        assert_eq!(UpdateStatus::default().offered(false), None);
+        // Turned off means that Parrot leaves updates alone.
+        assert_eq!(status(ByHand).offered(false), None);
+    }
+
+    #[test]
+    fn drops_the_work_once_it_is_turned_off() {
+        let run = |stop: bool| {
+            let dropped = std::sync::Arc::new(());
+            let held = dropped.clone();
+            let off = async move {
+                if !stop {
+                    std::future::pending::<()>().await;
+                }
+            };
+            let work = async move {
+                let _held = held;
+                if stop {
+                    std::future::pending::<()>().await;
+                }
+                1
+            };
+            let result = tauri::async_runtime::block_on(unless(off, work));
+            assert_eq!(std::sync::Arc::strong_count(&dropped), 1);
+            result
+        };
+        assert_eq!(run(true), None);
+        assert_eq!(run(false), Some(1));
     }
 
     #[cfg(target_os = "macos")]

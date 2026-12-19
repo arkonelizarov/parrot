@@ -194,13 +194,6 @@ pub async fn update_microphone_mode(app: AppHandle, always_on: bool) -> Result<(
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_microphone_mode(app: AppHandle) -> Result<bool, String> {
-    let settings = get_settings(&app);
-    Ok(settings.always_on_microphone)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub async fn get_available_microphones() -> Result<Vec<AudioDevice>, String> {
     // cpal device enumeration can stall — run it off the webview/main run loop.
     tokio::task::spawn_blocking(|| {
@@ -254,15 +247,6 @@ pub async fn set_selected_microphone(app: AppHandle, device_name: String) -> Res
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_selected_microphone(app: AppHandle) -> Result<String, String> {
-    let settings = get_settings(&app);
-    Ok(settings
-        .selected_microphone
-        .unwrap_or_else(|| "default".to_string()))
-}
-
-#[tauri::command]
-#[specta::specta]
 pub async fn get_available_output_devices() -> Result<Vec<AudioDevice>, String> {
     // cpal device enumeration can stall — run it off the webview/main run loop.
     tokio::task::spawn_blocking(|| {
@@ -302,15 +286,6 @@ pub fn set_selected_output_device(app: AppHandle, device_name: String) -> Result
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_selected_output_device(app: AppHandle) -> Result<String, String> {
-    let settings = get_settings(&app);
-    Ok(settings
-        .selected_output_device
-        .unwrap_or_else(|| "default".to_string()))
-}
-
-#[tauri::command]
-#[specta::specta]
 pub async fn play_test_sound(app: AppHandle, sound_type: String) {
     let sound = match sound_type.as_str() {
         "start" => audio_feedback::SoundType::Start,
@@ -334,43 +309,6 @@ pub fn set_clamshell_microphone(app: AppHandle, device_name: String) -> Result<(
     };
     write_settings(&app, settings);
     Ok(())
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn get_clamshell_microphone(app: AppHandle) -> Result<String, String> {
-    let settings = get_settings(&app);
-    Ok(settings
-        .clamshell_microphone
-        .unwrap_or_else(|| "default".to_string()))
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn is_recording(app: AppHandle) -> bool {
-    let audio_manager = app.state::<Arc<AudioRecordingManager>>();
-    audio_manager.is_recording()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn get_microphone_channels(device_name: String) -> Result<u16, String> {
-    // Device enumeration can stall, so keep it off the webview/main run loop.
-    tokio::task::spawn_blocking(move || {
-        let devices = handy_recorder::list_input_devices()
-            .map_err(|e| format!("Failed to list audio devices: {e}"))?;
-        let device = if device_name.eq_ignore_ascii_case("default") {
-            devices.into_iter().find(|device| device.is_default)
-        } else {
-            devices
-                .into_iter()
-                .find(|device| device.name == device_name)
-        };
-        // `channels` is unknown only on ALSA, where reading it opens the device.
-        Ok(device.and_then(|device| device.channels).unwrap_or(1))
-    })
-    .await
-    .map_err(|e| format!("audio task join failed: {e}"))?
 }
 
 #[tauri::command]
