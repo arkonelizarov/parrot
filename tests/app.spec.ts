@@ -187,7 +187,21 @@ test("asks for permissions in Applications", async ({ page }) => {
 });
 
 test("every button is large enough to hit", async ({ page }) => {
-  await open(page, { has_unused_ai_key: true });
+  const bindings = Object.fromEntries(
+    ["transcribe", "transcribe_with_post_process", "cancel"].map((id) => [
+      id,
+      { id, current_binding: "option+space" },
+    ]),
+  );
+  await open(page, {
+    get_app_settings: { ...SETTINGS, post_process_enabled: true, bindings },
+    get_active_notices: [PLACE_NOTICE],
+    get_update_status: { version: "1.0.1", stage: "idle" },
+    get_history_entries: {
+      entries: [{ ...ENTRY, transcription_text: "A long one. ".repeat(300) }],
+      has_more: false,
+    },
+  });
   const small = () =>
     page.locator("button:visible").evaluateAll((buttons) =>
       buttons
@@ -199,8 +213,11 @@ test("every button is large enough to hit", async ({ page }) => {
         .map(({ name, size }) => `${name}: ${size.width}x${size.height}`),
     );
   await expect(page.getByRole("button", { name: "Auto-launch" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Edit prompt" }).first(),
+  ).toBeVisible();
   expect(await small()).toEqual([]);
   await page.getByText("History", { exact: true }).click();
-  await expect(page.getByText(ENTRY.transcription_text)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show more" })).toBeVisible();
   expect(await small()).toEqual([]);
 });

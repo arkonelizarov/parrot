@@ -40,7 +40,7 @@ const NoticeRow: React.FC<NoticeRowProps> = ({
           <button
             type="button"
             onClick={action.onClick}
-            className="mt-1 cursor-pointer rounded-sm text-text underline underline-offset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
+            className="mt-1 inline-flex min-h-[24px] cursor-pointer items-center rounded-sm text-text underline underline-offset-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-logo-primary"
           >
             {action.label}
           </button>

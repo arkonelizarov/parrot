@@ -110,8 +110,9 @@ const Recordings: React.FC = () => {
   );
 };
 
+/** With more room to click than the text takes. */
 const textButton =
-  "cursor-pointer rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
+  "-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
 /** Asks before something is gone for good. */
 const ConfirmDelete: React.FC<{
@@ -185,7 +186,7 @@ const Header: React.FC<{
             <button
               type="button"
               onClick={() => void commands.openRecordingsFolder()}
-              className={`${textButton} flex items-center gap-[6px] text-logo-primary hover:underline`}
+              className={`${textButton} gap-[6px] text-logo-primary hover:underline`}
             >
               <Folder size={14} />
               {t("app.history.showInFinder")}
@@ -353,7 +354,7 @@ const Entry: React.FC<{
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
-          className="cursor-pointer rounded-sm text-xs font-medium text-ink-2 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+          className="-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-sm text-xs font-medium text-ink-2 hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
         >
           {t(expanded ? "app.history.less" : "app.history.more")}
         </button>

@@ -51,7 +51,7 @@ export const ModelProgress: React.FC<{ canCancel?: boolean }> = ({
           <button
             type="button"
             onClick={() => cancelPick(id)}
-            className="cursor-pointer rounded-sm hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
+            className="-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-sm hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
           >
             {t("app.model.cancel")}
           </button>

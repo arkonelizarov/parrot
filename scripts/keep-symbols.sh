@@ -2,14 +2,20 @@
 # Keeps the debug symbols of a release outside the folder the next build clears: without
 # them a crash report has only addresses. Usage: scripts/keep-symbols.sh <Parrot.app> <version>
 set -euo pipefail
-APP=${1:?Usage: scripts/keep-symbols.sh <Parrot.app> <version>}
-KEPT=$HOME/Library/Developer/Parrot Symbols/${2:?Usage: scripts/keep-symbols.sh <Parrot.app> <version>}
-BINARY=$APP/Contents/MacOS/Parrot
+if [ $# -ne 2 ]; then
+  echo "Usage: scripts/keep-symbols.sh <Parrot.app> <version>" >&2
+  exit 1
+fi
+BINARY=$1/Contents/MacOS/Parrot
+KEPT="$HOME/Library/Developer/Parrot Symbols/$2"
+BUILT=$(cd "$(dirname "$0")/.." && pwd)/src-tauri/target/release
 
+# Apple's own: another one may come first in PATH.
+id() { /usr/bin/dwarfdump --uuid "$1" | awk '{print $2}'; }
+WANTED=$(id "$BINARY")
 # The build has the same ones under more than one name.
-id() { dwarfdump --uuid "$1" | awk '{print $2}'; }
-for SYMBOLS in "$(dirname "$0")"/../src-tauri/target/release/*.dSYM "$(dirname "$0")"/../src-tauri/target/release/deps/*.dSYM; do
-  if [ -d "$SYMBOLS" ] && [ "$(id "$SYMBOLS")" = "$(id "$BINARY")" ]; then
+for SYMBOLS in "$BUILT"/*.dSYM "$BUILT"/deps/*.dSYM; do
+  if [ -d "$SYMBOLS" ] && [ "$(id "$SYMBOLS")" = "$WANTED" ]; then
     mkdir -p "$KEPT"
     rm -rf "$KEPT/Parrot.dSYM"
     ditto "$SYMBOLS" "$KEPT/Parrot.dSYM"

@@ -40,8 +40,9 @@ export const Shortcut: React.FC<ShortcutProps> = ({
 
   const binding = getSetting("bindings")?.[id]?.current_binding ?? "";
   const unset = optional && binding.trim() === "";
+  // More room to click than the text takes.
   const link =
-    "cursor-pointer rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
+    "-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-[3px] text-logo-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
 
   return (
     <div
