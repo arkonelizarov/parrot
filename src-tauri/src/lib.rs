@@ -1281,29 +1281,70 @@ pub fn run(mut cli_args: CliArgs) {
 
 #[cfg(test)]
 mod capability_tests {
-    /// A command that isn't in the list would fail only once someone clicks.
-    #[test]
-    fn the_main_window_may_call_every_command() {
-        let source = include_str!("lib.rs");
-        let list = source.split_once("collect_commands![").unwrap().1;
-        let list = list.split_once(']').unwrap().0;
-        let capability: serde_json::Value =
-            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        let allowed: Vec<&str> = capability["permissions"]
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    /// The commands that the code of a window calls, as `commands.someName`.
+    fn called_in(path: &Path, skip: Option<&str>, found: &mut BTreeSet<String>) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if skip.is_none_or(|skip| !path.ends_with(skip)) {
+                    called_in(&path, skip, found);
+                }
+            }
+            return;
+        }
+        let is_code = path.extension().is_some_and(|e| e == "ts" || e == "tsx");
+        if !is_code || path.ends_with("bindings.ts") {
+            return;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        for after in source.split("commands").skip(1) {
+            let Some(call) = after.trim_start().strip_prefix('.') else {
+                continue;
+            };
+            let mut name = "allow-".to_string();
+            for c in call
+                .trim_start()
+                .chars()
+                .take_while(char::is_ascii_alphanumeric)
+            {
+                if c.is_ascii_uppercase() {
+                    name.push('-');
+                }
+                name.push(c.to_ascii_lowercase());
+            }
+            found.insert(name);
+        }
+    }
+
+    fn allowed(capability: &str) -> BTreeSet<String> {
+        let capability: serde_json::Value = serde_json::from_str(capability).unwrap();
+        capability["permissions"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|permission| permission.as_str())
-            .collect();
-        let mut count = 0;
-        for path in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-            let name = path.rsplit("::").next().unwrap().replace('_', "-");
-            assert!(
-                allowed.contains(&format!("allow-{name}").as_str()),
-                "{name}"
-            );
-            count += 1;
-        }
-        assert!(count > 50);
+            .filter(|permission| permission.starts_with("allow-"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// A command that is missing would fail only once someone clicks, and one that
+    /// no window calls is only of use to someone else's script.
+    #[test]
+    fn each_window_may_call_only_what_it_calls() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let (mut main, mut overlay) = (BTreeSet::new(), BTreeSet::new());
+        called_in(&src, Some("overlay"), &mut main);
+        called_in(&src.join("overlay"), None, &mut overlay);
+
+        assert!(main.len() > 50);
+        assert_eq!(main, allowed(include_str!("../capabilities/default.json")));
+        assert_eq!(
+            overlay,
+            allowed(include_str!("../capabilities/overlay.json"))
+        );
     }
 }
