@@ -15,7 +15,10 @@
         }
       ]
     },
-    "macos-permissions:default",
+    "macos-permissions:allow-check-accessibility-permission",
+    "macos-permissions:allow-request-accessibility-permission",
+    "macos-permissions:allow-check-microphone-permission",
+    "macos-permissions:allow-request-microphone-permission",
     "allow-change-binding",
     "allow-reset-binding",
     "allow-change-shortcut-activation-setting",
