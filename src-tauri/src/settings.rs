@@ -1192,7 +1192,8 @@ fn save(app: &AppHandle, settings: &AppSettings) {
 
 /// Tells the user if their settings were lost. Once, when Parrot has started.
 pub fn report_damage(app: &AppHandle) {
-    if file(app).was_damaged() {
+    // If it's still there, the user is told that nothing can be saved.
+    if file(app).was_set_aside() {
         notices::raise(
             app,
             Notice::new(NoticeCode::SettingsReset, NoticeSource::Settings),

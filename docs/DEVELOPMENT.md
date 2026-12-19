@@ -55,7 +55,7 @@ flowchart LR
 | `recordings/`         | WAV           | `managers/history.rs` |
 | `models/`             | GGUF and JSON | `managers/model.rs`   |
 
-Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default.
+Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default.
 
 **Network.** GitHub for updates, while Auto-update is on. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
 

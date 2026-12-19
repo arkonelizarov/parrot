@@ -12,6 +12,8 @@ use serde_json::{Map, Value};
 
 /// Where the settings are in the file. Other keys in it are left alone.
 const KEY: &str = "settings";
+/// Up to 0.1.6, and on other systems still, the AI keys are in the settings.
+const AI_KEYS: &str = "\"post_process_api_keys\"";
 
 pub struct SettingsFile {
     path: PathBuf,
@@ -60,6 +62,11 @@ impl SettingsFile {
     /// Whether what the user set up couldn't be read when Parrot started.
     pub fn was_damaged(&self) -> bool {
         self.damaged
+    }
+
+    /// Whether a damaged file was moved out of the way.
+    pub fn was_set_aside(&self) -> bool {
+        self.damaged && self.lock().may_write
     }
 
     fn lock(&self) -> MutexGuard<'_, Content> {
@@ -111,14 +118,59 @@ fn read(path: &Path) -> io::Result<Option<Map<String, Value>>> {
     Ok(Some(values))
 }
 
-/// Never over one that was set aside before.
+/// Never over one that was set aside before, and without the AI keys.
 fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let aside = (1..)
         .map(|n| path.with_extension(format!("damaged-{n}.json")))
         .find(|aside| aside.symlink_metadata().is_err())
         .ok_or_else(|| io::Error::other("no name is free"))?;
-    fs::rename(path, &aside)?;
+    let bytes = fs::read(path)?;
+    let without_keys = without_ai_keys(&bytes);
+    if without_keys.len() == bytes.len() {
+        fs::rename(path, &aside)?;
+        return Ok(aside);
+    }
+    let kept = create(&aside)
+        .and_then(|mut file| {
+            file.write_all(&without_keys)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::remove_file(path));
+    if let Err(e) = kept {
+        let _ = fs::remove_file(&aside);
+        return Err(e);
+    }
     Ok(aside)
+}
+
+/// Cuts out the AI keys, up to the end of the object they are in, or of the file if
+/// that has no end. The file can't be read as JSON, so this goes by its characters.
+fn without_ai_keys(bytes: &[u8]) -> Vec<u8> {
+    let mut left = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some(at) = rest
+        .windows(AI_KEYS.len())
+        .position(|part| part == AI_KEYS.as_bytes())
+    {
+        left.extend_from_slice(&rest[..at]);
+        rest = after_object(&rest[at + AI_KEYS.len()..]);
+    }
+    left.extend_from_slice(rest);
+    left
+}
+
+fn after_object(bytes: &[u8]) -> &[u8] {
+    let (mut in_text, mut escaped) = (false, false);
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if in_text => escaped = true,
+            b'"' => in_text = !in_text,
+            b'}' if !in_text => return &bytes[at + 1..],
+            _ => {}
+        }
+    }
+    &[]
 }
 
 fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -232,6 +284,25 @@ mod tests {
             assert!(!SettingsFile::open(path.clone()).was_damaged());
         }
         assert_eq!(names(folder.path()).len(), damaged.len() + 1);
+    }
+
+    #[test]
+    fn no_ai_key_is_left_in_a_damaged_file() {
+        let damaged = [
+            // Cut off after the keys, and in the middle of them.
+            r#"{"settings":{"a":1,"post_process_api_keys":{"openai":"sk-}\"secret"},"b":2"#,
+            r#"{"settings":{"a":1,"post_process_api_keys":{"openai":"sk-secr"#,
+        ];
+        for text in damaged {
+            let (folder, path) = folder_and_path();
+            fs::write(&path, text).unwrap();
+            assert!(SettingsFile::open(path.clone()).was_set_aside());
+            let kept = fs::read_to_string(path.with_extension("damaged-1.json")).unwrap();
+            assert!(kept.starts_with(r#"{"settings":{"a":1,"#), "{kept}");
+            assert!(!kept.contains("sk-") && !kept.contains("secr"), "{kept}");
+            assert_eq!(kept.contains(r#""b":2"#), text.contains(r#""b":2"#));
+            assert_eq!(names(folder.path()).len(), 1);
+        }
     }
 
     /// Stands in for a full disk: the new file can't be made.
