@@ -26,7 +26,7 @@ You see your words while you speak, and the last text stays on the clipboard. If
 
 ## Private by design
 
-Your voice never leaves your Mac: speech is recognized on it, even offline. The two AI shortcuts send only the recognized text, to the AI service you choose, with your own API key. The key is kept in the macOS Keychain.
+Your voice never leaves your Mac: speech is recognized on it, even offline. The two AI shortcuts send only the recognized text, to the AI service you choose, with your own API key. The key is kept in the macOS Keychain. Every release passes its tests and a separate security review before it reaches you.
 
 ## Get started
 
