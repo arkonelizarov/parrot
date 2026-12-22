@@ -9,9 +9,13 @@ REPO=arkonelizarov/parrot
 NOTES=${1:?Usage: scripts/release.sh <notes.md>}
 NOTES=$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")
 VERSION=$(bun -p 'require("./src-tauri/tauri.conf.json").version')
+# The build counts every release: "1.0.2 (12)" is the twelfth. Tag and files go without it.
+BUILD=$(bun -p 'require("./src-tauri/tauri.conf.json").bundle.macOS.bundleVersion')
 TAG=v$VERSION
+LABEL="$VERSION ($BUILD)"
 
 [ -f "$NOTES" ] || { echo "No notes at $NOTES"; exit 1; }
+grep -qF "$LABEL" "$NOTES" || { echo "The notes don't name Parrot $LABEL"; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "Commit your changes first"; exit 1; }
 git fetch -q origin
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "Merge to main first, and check out main"; exit 1; }
@@ -19,6 +23,9 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
   echo "$TAG is already out: raise the version in src-tauri/tauri.conf.json"
   exit 1
 fi
+RELEASED=$(gh release list --repo "$REPO" --exclude-drafts --limit 1000 --json tagName -q length)
+[ "$BUILD" = "$((RELEASED + 1))" ] ||
+  { echo "$RELEASED releases are out, so the build is $((RELEASED + 1)), not $BUILD: set bundle.macOS.bundleVersion"; exit 1; }
 
 # Signs what the app's own updates install; `pubkey` in tauri.conf.json is its other
 # half. Without it, no installed copy accepts an update again.
@@ -53,6 +60,9 @@ trap 'exit 1' INT TERM HUP
 bun install --frozen-lockfile
 bun run check:licenses
 CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri build --bundles app -- --locked
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$BUILT/Contents/Info.plist"; }
+[ "$(plist CFBundleShortVersionString) ($(plist CFBundleVersion))" = "$LABEL" ] ||
+  { echo "The build says it is $(plist CFBundleShortVersionString) ($(plist CFBundleVersion)), not $LABEL"; exit 1; }
 scripts/keep-symbols.sh "$BUILT" "$VERSION"
 mv "$BUILT" "$APP"
 scripts/notarize.sh "$APP"
@@ -77,4 +87,4 @@ OUT=$(dirname "$ZIP")
 scripts/update-feed.sh "$APP" "$VERSION" "$NOTES" "https://github.com/$REPO/releases/download/$TAG" "$OUT"
 
 gh release create "$TAG" "$DMG" "$ZIP" "$OUT/Parrot.app.tar.gz" "$OUT/latest.json" --repo "$REPO" --target "$(git rev-parse HEAD)" \
-  --title "Parrot $VERSION" --notes-file "$NOTES"
+  --title "Parrot $LABEL" --notes-file "$NOTES"

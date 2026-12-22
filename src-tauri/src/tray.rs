@@ -483,10 +483,10 @@ fn apply_on_main(app: &AppHandle) {
 
 /// Returns whether it's on display.
 #[cfg(target_os = "macos")]
-fn show_menu(_app: &AppHandle, tray: &TrayIcon, inputs: &MenuInputs) -> bool {
+fn show_menu(app: &AppHandle, tray: &TrayIcon, inputs: &MenuInputs) -> bool {
     let strings = get_tray_translations(Some(inputs.locale.clone()));
     let mut notices = Vec::new();
-    let mut tooltip = tray_tooltip();
+    let mut tooltip = tray_tooltip(app);
     if inputs.secure_input {
         // The window has a symbol of its own for it.
         let warning = strings.secure_input_warning.trim_start_matches(['⚠', ' ']);
@@ -659,13 +659,14 @@ fn load_tray_icon(resolved_icon_path: tauri::Result<PathBuf>) -> tauri::Result<I
     Image::from_path(&resolved_icon_path).map(Image::to_owned)
 }
 
-pub fn tray_tooltip() -> String {
+/// "Parrot 1.0.2 (12)", the version as Apple writes it.
+pub fn tray_tooltip(app: &AppHandle) -> String {
     let name = if cfg!(debug_assertions) {
         "Parrot (Dev)"
     } else {
         "Parrot"
     };
-    name.to_string()
+    format!("{name} {}", crate::version::this(app))
 }
 
 /// Builds the tray menu and tooltip for the given inputs. Pure with respect
@@ -772,7 +773,7 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
     let menu = Menu::with_items(app, &items)?;
 
     // Warnings and the update go on top, so they're seen first.
-    let mut tooltip = tray_tooltip();
+    let mut tooltip = tray_tooltip(app);
     let mut position = 0;
     if let Some(warning_item) = secure_input_warning {
         menu.insert(&warning_item, position)?;

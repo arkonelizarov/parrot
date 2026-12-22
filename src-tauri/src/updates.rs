@@ -471,7 +471,7 @@ async fn look(app: &AppHandle, tries: &mut Tries) {
     } else {
         UpdateStage::Installing
     };
-    if !finish_check(app, stage, Some(Some(version))) {
+    if !finish_check(app, stage, Some(Some(release_label(&update)))) {
         return;
     }
     if stage != UpdateStage::Installing {
@@ -556,7 +556,15 @@ async fn in_time<T>(
 /// The newer release, if there is one this system can run.
 async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
     let found = in_time(CHECK_TIMEOUT, app.updater()?.check()).await?;
+    let this_build = crate::version::build(app);
     Ok(found.filter(|update| {
+        if !is_newer_build(&update.raw_json, this_build) {
+            info!(
+                "Parrot {} is not a newer build than {this_build:?}",
+                update.version
+            );
+            return false;
+        }
         let system = tauri_plugin_os::version().to_string();
         let fits = fits_this_system(&update.raw_json, &system);
         if !fits {
@@ -567,6 +575,26 @@ async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
         }
         fits
     }))
+}
+
+/// The build a release says it is: "build" in latest.json.
+fn feed_build(release: &serde_json::Value) -> Option<u64> {
+    let build = &release["build"];
+    build
+        .as_u64()
+        .or_else(|| build.as_str().and_then(|text| text.trim().parse().ok()))
+}
+
+/// The plugin installs a newer version. The build must be newer as well, so that an
+/// old build can't pass for a new one. A release that doesn't say its build is
+/// older than every copy that checks it.
+fn is_newer_build(release: &serde_json::Value, this_build: Option<u64>) -> bool {
+    feed_build(release).is_some_and(|build| build > this_build.unwrap_or(0))
+}
+
+/// "1.0.2 (12)" for a release.
+fn release_label(update: &Update) -> String {
+    crate::version::label(&update.version, feed_build(&update.raw_json))
 }
 
 /// An app that needs a newer macOS would replace this one and then not open.
@@ -652,9 +680,13 @@ async fn verified(update: &Update, bytes: Vec<u8>) -> tauri_plugin_updater::Resu
     #[cfg(target_os = "macos")]
     let bytes = {
         let version = update.version.clone();
-        tauri::async_runtime::spawn_blocking(move || verify(&bytes, &version).map(|()| bytes))
-            .await
-            .map_err(std::io::Error::other)??
+        let build = feed_build(&update.raw_json)
+            .ok_or_else(|| std::io::Error::other("the update doesn't say its build"))?;
+        tauri::async_runtime::spawn_blocking(move || {
+            verify(&bytes, &version, build).map(|()| bytes)
+        })
+        .await
+        .map_err(std::io::Error::other)??
     };
     #[cfg(not(target_os = "macos"))]
     let _ = update;
@@ -708,7 +740,7 @@ const REQUIREMENT: &str = "=identifier \"co.superdone.parrot\" and anchor apple 
 /// an old Parrot as a new one. The app is unpacked aside, so a wrong one never
 /// touches the installed copy.
 #[cfg(target_os = "macos")]
-fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
+fn verify(archive: &[u8], version: &str, build: u64) -> std::io::Result<()> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -737,11 +769,11 @@ fn verify(archive: &[u8], version: &str) -> std::io::Result<()> {
     if !app.file_type()?.is_dir() {
         return Err(std::io::Error::other("the update isn't an app"));
     }
-    verify_app(&app.path(), version, REQUIREMENT)
+    verify_app(&app.path(), version, build, REQUIREMENT)
 }
 
 #[cfg(target_os = "macos")]
-fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<()> {
+fn verify_app(app: &Path, version: &str, build: u64, requirement: &str) -> std::io::Result<()> {
     use std::process::Command;
 
     let signature = Command::new("/usr/bin/codesign")
@@ -756,14 +788,22 @@ fn verify_app(app: &Path, version: &str, requirement: &str) -> std::io::Result<(
         )));
     }
     // Part of what the signature covers.
-    let plist = Command::new("/usr/libexec/PlistBuddy")
-        .args(["-c", "Print :CFBundleShortVersionString"])
-        .arg(app.join("Contents/Info.plist"))
-        .output()?;
-    let found = String::from_utf8_lossy(&plist.stdout).trim().to_string();
-    if found != version {
+    let read = |key: &str| -> std::io::Result<String> {
+        let plist = Command::new("/usr/libexec/PlistBuddy")
+            .args(["-c", &format!("Print :{key}")])
+            .arg(app.join("Contents/Info.plist"))
+            .output()?;
+        Ok(String::from_utf8_lossy(&plist.stdout).trim().to_string())
+    };
+    let found = format!(
+        "{} ({})",
+        read("CFBundleShortVersionString")?,
+        read("CFBundleVersion")?
+    );
+    let promised = crate::version::label(version, Some(build));
+    if found != promised {
         return Err(std::io::Error::other(format!(
-            "the update is Parrot {found}, not {version}"
+            "the update is Parrot {found}, not {promised}"
         )));
     }
     Ok(())
@@ -859,6 +899,7 @@ mod tests {
                 <key>CFBundleIdentifier</key><string>{identifier}</string>
                 <key>CFBundlePackageType</key><string>APPL</string>
                 <key>CFBundleShortVersionString</key><string>{version}</string>
+                <key>CFBundleVersion</key><string>7</string>
                 </dict></plist>"#
             ),
         )
@@ -879,12 +920,21 @@ mod tests {
         let app = signed_app(folder.path(), "0.1.9", IDENTIFIER);
         let parrot = "=identifier \"co.superdone.parrot\"";
 
-        verify_app(&app, "0.1.9", parrot).unwrap();
-        let old = verify_app(&app, "0.3.0", parrot).unwrap_err().to_string();
-        assert!(old.contains("is Parrot 0.1.9, not 0.3.0"), "{old}");
+        verify_app(&app, "0.1.9", 7, parrot).unwrap();
+        let old = verify_app(&app, "0.3.0", 7, parrot)
+            .unwrap_err()
+            .to_string();
+        assert!(old.contains("is Parrot 0.1.9 (7), not 0.3.0 (7)"), "{old}");
+        let older = verify_app(&app, "0.1.9", 8, parrot)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            older.contains("is Parrot 0.1.9 (7), not 0.1.9 (8)"),
+            "{older}"
+        );
 
         std::fs::write(app.join("Contents/Info.plist"), "changed").unwrap();
-        assert!(verify_app(&app, "0.1.9", parrot).is_err());
+        assert!(verify_app(&app, "0.1.9", 7, parrot).is_err());
     }
 
     #[cfg(target_os = "macos")]
@@ -900,8 +950,8 @@ mod tests {
         ] {
             let folder = tempfile::tempdir().unwrap();
             let app = signed_app(folder.path(), "0.4.0", identifier);
-            assert_eq!(verify_app(&app, "0.4.0", name).is_ok(), good);
-            assert!(verify_app(&app, "0.4.0", REQUIREMENT).is_err());
+            assert_eq!(verify_app(&app, "0.4.0", 7, name).is_ok(), good);
+            assert!(verify_app(&app, "0.4.0", 7, REQUIREMENT).is_err());
         }
     }
 
@@ -918,12 +968,12 @@ mod tests {
             .unwrap()
             .stdout;
 
-        let stranger = verify(&archive, "0.3.0").unwrap_err().to_string();
+        let stranger = verify(&archive, "0.3.0", 7).unwrap_err().to_string();
         assert!(
             stranger.contains("isn't from Parrot's developer"),
             "{stranger}"
         );
-        assert!(verify(b"not an archive", "0.3.0").is_err());
+        assert!(verify(b"not an archive", "0.3.0", 7).is_err());
     }
 
     /// An archive with these files, or with links where there is a target.
@@ -957,7 +1007,7 @@ mod tests {
     #[test]
     fn takes_nothing_but_a_single_app_from_the_archive() {
         let refused = |entries: &[(&str, Option<&str>)]| {
-            verify(&archive_of(entries), "0.3.0")
+            verify(&archive_of(entries), "0.3.0", 7)
                 .unwrap_err()
                 .to_string()
         };
@@ -986,7 +1036,7 @@ mod tests {
         ];
         for entries in entries {
             let entries: Vec<_> = entries.iter().map(|(n, t)| (n.as_str(), *t)).collect();
-            assert!(verify(&archive_of(&entries), "0.3.0").is_err());
+            assert!(verify(&archive_of(&entries), "0.3.0", 7).is_err());
             let found = std::fs::read_dir(outside.path()).unwrap().count();
             assert_eq!(found, 0, "{entries:?}");
         }
@@ -1012,20 +1062,36 @@ mod tests {
         let good = archive_of(&[("Parrot.app/Contents/Info.plist", None)]);
         for _ in 0..20 {
             assert!(
-                verify(&random.damage(&good), "0.3.0").is_err(),
+                verify(&random.damage(&good), "0.3.0", 7).is_err(),
                 "{random:?}"
             );
         }
     }
 
-    /// Run before a release: PARROT_ARCHIVE=Parrot.app.tar.gz PARROT_VERSION=0.3.0
+    /// Run before a release: PARROT_ARCHIVE=Parrot.app.tar.gz PARROT_VERSION=0.3.0 PARROT_BUILD=21
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "needs a notarized build"]
     fn takes_the_release() {
         let archive = std::fs::read(std::env::var("PARROT_ARCHIVE").unwrap()).unwrap();
-        verify(&archive, &std::env::var("PARROT_VERSION").unwrap()).unwrap();
-        assert!(verify(&archive, "99.0.0").is_err());
+        let version = std::env::var("PARROT_VERSION").unwrap();
+        let build = std::env::var("PARROT_BUILD").unwrap().parse().unwrap();
+        verify(&archive, &version, build).unwrap();
+        assert!(verify(&archive, "99.0.0", build).is_err());
+        assert!(verify(&archive, &version, build + 1).is_err());
+    }
+
+    #[test]
+    fn takes_only_a_newer_build() {
+        let release = |build| serde_json::json!({ "build": build });
+        assert!(is_newer_build(&release(serde_json::json!(22)), Some(21)));
+        assert!(is_newer_build(&release(serde_json::json!("22")), Some(21)));
+        assert!(!is_newer_build(&release(serde_json::json!(21)), Some(21)));
+        assert!(!is_newer_build(&release(serde_json::json!(20)), Some(21)));
+        assert!(!is_newer_build(&release(serde_json::json!("x")), Some(21)));
+        // A feed that doesn't say its build is never newer.
+        assert!(!is_newer_build(&serde_json::json!({}), Some(21)));
+        assert!(!is_newer_build(&serde_json::json!({}), None));
     }
 
     #[test]

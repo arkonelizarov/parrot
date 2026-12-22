@@ -45,6 +45,7 @@ mod tray;
 mod tray_i18n;
 mod updates;
 mod utils;
+mod version;
 pub mod webkit_renderer;
 
 pub use cli::CliArgs;
@@ -402,7 +403,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             )
             .unwrap(),
         )
-        .tooltip(tray::tray_tooltip())
+        .tooltip(tray::tray_tooltip(app_handle))
         .icon_as_template(true);
 
     // Windows notification-area convention: left click opens the app, right click
@@ -884,6 +885,7 @@ pub fn run(mut cli_args: CliArgs) {
             updates::install_update,
             updates::set_unsaved_input,
             updates::runs_from_a_disk_image,
+            version::app_version,
             show_main_window_command,
             commands::cancel_operation,
             commands::is_update_checks_locked,

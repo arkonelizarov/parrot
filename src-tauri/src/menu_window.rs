@@ -91,7 +91,7 @@ impl Inputs {
             auto_launch: autostart::was_on(),
             launch_refused: *lock(&LAUNCH_REFUSED),
             auto_update: settings.auto_update,
-            version: app.package_info().version.to_string(),
+            version: crate::version::this(app),
         }
     }
 }
