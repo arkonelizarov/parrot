@@ -120,6 +120,7 @@ mod imp {
     }
 
     pub fn is_enabled() -> bool {
+        // SAFETY: takes nothing, returns a number, and may be called at any time.
         unsafe { IsSecureEventInputEnabled() != 0 }
     }
 
@@ -449,7 +450,7 @@ mod imp {
             && app
                 .try_state::<crate::commands::ShortcutsInitialized>()
                 .is_some()
-            && settings.keyboard_implementation == KeyboardImplementation::HandyKeys;
+            && crate::shortcut::implementation(&settings) == KeyboardImplementation::HandyKeys;
 
         let mut next = FallbackState::default();
         let mut immune = 0usize;

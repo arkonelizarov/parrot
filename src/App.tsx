@@ -14,7 +14,7 @@ import SecureInputWarning from "@/components/SecureInputWarning";
 import { SetupScreen } from "@/components/setup/SetupScreen";
 import { usePermissions } from "@/components/setup/usePermissions";
 import { Segmented } from "@/components/ui/Segmented";
-import { notify } from "@/stores/noticeStore";
+import { notify, useNoticeStore } from "@/stores/noticeStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 
 type View = "dictation" | "history";
@@ -107,6 +107,17 @@ function App() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
   // Finished in this run; until then a missing permission brings setup back.
   const [finished, setFinished] = useState(false);
+  const [inDiskImage, setInDiskImage] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    commands
+      .runsFromADiskImage()
+      .then(setInDiskImage)
+      .catch((e) => {
+        console.error("Failed to find out where Parrot is:", e);
+        setInDiskImage(false);
+      });
+  }, []);
 
   useEffect(() => {
     commands
@@ -122,7 +133,8 @@ function App() {
       });
   }, []);
 
-  const known = onboarded !== null && permissions.checked;
+  const known =
+    onboarded !== null && inDiskImage !== null && permissions.checked;
   const setup = known && !finished && (!onboarded || permissions.needed);
 
   // It may have started hidden, where nobody would see what's missing.
@@ -132,6 +144,12 @@ function App() {
       .showMainWindowCommand()
       .catch((e) => console.warn("Failed to show the window for setup:", e));
   }, [setup]);
+
+  // Setup says it by itself.
+  const asksToMove = known && !setup && inDiskImage;
+  useEffect(() => {
+    if (asksToMove) useNoticeStore.getState().popUp("place");
+  }, [asksToMove]);
 
   const finish = async () => {
     if (!onboarded) await commands.completeOnboarding();
@@ -148,6 +166,7 @@ function App() {
           <div className="min-h-0 flex-1">
             <SetupScreen
               permissions={permissions}
+              inDiskImage={inDiskImage}
               onDone={() => void finish()}
             />
           </div>

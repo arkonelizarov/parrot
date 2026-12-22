@@ -11,6 +11,7 @@
 
 mod handler;
 pub mod handy_keys;
+mod rules;
 pub mod tauri_impl;
 
 use log::{debug, error, info, warn};
@@ -22,13 +23,27 @@ use tauri::{AppHandle, Emitter, Manager};
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::settings::APPLE_INTELLIGENCE_DEFAULT_MODEL_ID;
 use crate::settings::{
-    self, get_settings, AutoSubmitKey, ChineseScript, ClipboardHandling, KeyboardImplementation,
-    LanguageDetectionMode, OverlayPosition, OverlayStyle, PasteMethod, ShortcutActivation,
-    ShortcutBinding, SoundTheme, TypingTool, VadBackend, APPLE_INTELLIGENCE_PROVIDER_ID,
+    self, get_settings, AppSettings, AutoSubmitKey, ChineseScript, ClipboardHandling,
+    KeyboardImplementation, LanguageDetectionMode, OverlayPosition, OverlayStyle, PasteMethod,
+    ShortcutActivation, ShortcutBinding, SoundTheme, TypingTool, VadBackend,
+    APPLE_INTELLIGENCE_PROVIDER_ID,
 };
 use crate::tray;
 
 // Note: Commands are accessed via shortcut::handy_keys:: in lib.rs
+
+/// Whether the usual implementation didn't start this time.
+static FELL_BACK: AtomicBool = AtomicBool::new(false);
+
+/// What listens to the keyboard in this run.
+pub fn implementation(settings: &AppSettings) -> KeyboardImplementation {
+    match settings.keyboard_implementation {
+        KeyboardImplementation::HandyKeys if FELL_BACK.load(Ordering::SeqCst) => {
+            KeyboardImplementation::Tauri
+        }
+        chosen => chosen,
+    }
+}
 
 /// Initialize shortcuts using the configured implementation
 pub fn init_shortcuts(app: &AppHandle) {
@@ -42,13 +57,9 @@ pub fn init_shortcuts(app: &AppHandle) {
         KeyboardImplementation::HandyKeys => {
             if let Err(e) = handy_keys::init_shortcuts(app) {
                 error!("Failed to initialize handy-keys shortcuts: {}", e);
-                // Fall back to Tauri implementation and persist this fallback
-                warn!("Falling back to Tauri global shortcut implementation and saving fallback to settings");
-
-                // Update settings to persist the fallback so we don't retry HandyKeys on next launch
-                let mut settings = settings::get_settings(app);
-                settings.keyboard_implementation = KeyboardImplementation::Tauri;
-                settings::write_settings(app, settings);
+                // Until the next start, which may well go better.
+                warn!("Falling back to Tauri global shortcut implementation for this run");
+                FELL_BACK.store(true, Ordering::SeqCst);
 
                 tauri_impl::init_shortcuts(app);
             }
@@ -139,8 +150,7 @@ fn reconcile_cancel_shortcut(app: &AppHandle) {
 
 /// Register a shortcut using the appropriate implementation
 pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
+    match implementation(&get_settings(app)) {
         KeyboardImplementation::Tauri => tauri_impl::register_shortcut(app, binding),
         KeyboardImplementation::HandyKeys => handy_keys::register_shortcut(app, binding),
         KeyboardImplementation::None => Ok(()),
@@ -149,8 +159,7 @@ pub fn register_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<()
 
 /// Unregister a shortcut using the appropriate implementation
 pub fn unregister_shortcut(app: &AppHandle, binding: ShortcutBinding) -> Result<(), String> {
-    let settings = get_settings(app);
-    match settings.keyboard_implementation {
+    match implementation(&get_settings(app)) {
         KeyboardImplementation::Tauri => tauri_impl::unregister_shortcut(app, binding),
         KeyboardImplementation::HandyKeys => handy_keys::unregister_shortcut(app, binding),
         KeyboardImplementation::None => Ok(()),
@@ -182,6 +191,9 @@ pub fn change_binding(
     }
 
     let mut settings = settings::get_settings(&app);
+    if !binding.trim().is_empty() {
+        rules::check(&id, &binding, settings.bindings.values())?;
+    }
 
     // Get the binding to modify, or create it from defaults if it doesn't exist
     let binding_to_modify = match settings.bindings.get(&id) {
@@ -233,8 +245,7 @@ pub fn change_binding(
     }
 
     // Validate the new shortcut for the current keyboard implementation
-    if let Err(e) = validate_shortcut_for_implementation(&binding, settings.keyboard_implementation)
-    {
+    if let Err(e) = validate_shortcut_for_implementation(&binding, implementation(&settings)) {
         warn!("change_binding validation error: {}", e);
         restore_registration(&app, &binding_to_modify);
         return Err(e);
@@ -561,12 +572,14 @@ pub fn change_start_hidden_setting(app: AppHandle, enabled: bool) -> Result<(), 
 #[tauri::command]
 #[specta::specta]
 pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let mut settings = settings::get_settings(&app);
-    settings.autostart_enabled = enabled;
-    settings::write_settings(&app, settings);
-
-    // Apply the autostart setting immediately
-    crate::autostart::apply_autostart(&app, enabled);
+    let refused = crate::autostart::set(&app, enabled).err();
+    // Not what macOS refused, but what only waits for the user.
+    if refused != Some(crate::autostart::Refusal::Failed) {
+        let mut settings = settings::get_settings(&app);
+        let in_disk_image = crate::updates::runs_from_a_disk_image();
+        crate::autostart::remember(&mut settings, enabled, in_disk_image);
+        settings::write_settings(&app, settings);
+    }
     tray::update_tray_menu(&app);
 
     // Notify frontend
@@ -578,7 +591,7 @@ pub fn change_autostart_setting(app: AppHandle, enabled: bool) -> Result<(), Str
         }),
     );
 
-    Ok(())
+    refused.map_or(Ok(()), |refusal| Err(refusal.code().to_string()))
 }
 
 #[tauri::command]

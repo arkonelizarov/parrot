@@ -601,7 +601,7 @@ fn show_icon(tray: &TrayIcon, image: Image<'static>, path: &str) -> tauri::Resul
 #[cfg(any(target_os = "macos", test))]
 fn with_ink(image: &Image<'_>, ink: u8) -> Image<'static> {
     let mut rgba = image.rgba().to_vec();
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         if pixel[0] == pixel[1] && pixel[1] == pixel[2] {
             pixel[..3].fill(ink);
         }
@@ -959,7 +959,13 @@ mod tests {
         let light = frames("resources/tray_recording.png").remove(0);
         let dark = with_ink(&light, 0);
         let count = |image: &Image<'_>, test: fn(&[u8]) -> bool| {
-            image.rgba().chunks_exact(4).filter(|p| test(p)).count()
+            image
+                .rgba()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| test(*p))
+                .count()
         };
         let red = |p: &[u8]| p[3] > 200 && p[0] > 200 && p[1] < 100;
         assert!(count(&light, red) > 50);

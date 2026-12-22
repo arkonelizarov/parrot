@@ -224,6 +224,13 @@ async fn wait_for<F: std::future::Future>(work: Option<F>) -> Option<F::Output> 
     }
 }
 
+/// The text in an answer that was asked for as JSON, or `None` if it isn't that.
+fn structured_transcription(answer: &str) -> Option<String> {
+    let answer: serde_json::Value = serde_json::from_str(strip_think_block(answer)).ok()?;
+    let text = answer.get(TRANSCRIPTION_FIELD)?.as_str()?;
+    Some(strip_invisible_chars(text))
+}
+
 /// An entry is there for its text or its recording. One whose recording should have
 /// been saved and wasn't is left out, as before there was a choice.
 fn belongs_in_history(keeps_voice: bool, wav_saved: bool, text: &str) -> bool {
@@ -421,33 +428,21 @@ async fn post_process_transcription(
         .await
         {
             Ok(Some(content)) => {
-                // Parse the JSON response to extract the transcription field
-                let content = strip_think_block(&content);
-                match serde_json::from_str::<serde_json::Value>(content) {
-                    Ok(json) => {
-                        if let Some(transcription_value) =
-                            json.get(TRANSCRIPTION_FIELD).and_then(|t| t.as_str())
-                        {
-                            let result = strip_invisible_chars(transcription_value);
-                            debug!(
-                                "Structured output post-processing succeeded for provider '{}'. Output length: {} chars",
-                                provider.id,
-                                result.len()
-                            );
-                            return PostProcessOutcome::Done(result);
-                        } else {
-                            error!("Structured output response missing 'transcription' field");
-                            return PostProcessOutcome::Done(strip_invisible_chars(content));
-                        }
-                    }
-                    Err(e) => {
-                        error!(
-                            "Failed to parse structured output JSON: {}. Returning raw content.",
-                            e
+                return match structured_transcription(&content) {
+                    Some(result) => {
+                        debug!(
+                            "Structured output post-processing succeeded for provider '{}'. Output length: {} chars",
+                            provider.id,
+                            result.len()
                         );
-                        return PostProcessOutcome::Done(strip_invisible_chars(content));
+                        PostProcessOutcome::Done(result)
                     }
-                }
+                    // Whatever it is, nobody said it: the plain text is pasted.
+                    None => {
+                        error!("The AI's answer isn't what it was asked for");
+                        PostProcessOutcome::Failed(AiFailure::Other)
+                    }
+                };
             }
             Ok(None) => {
                 error!("LLM API response has no content");
@@ -927,8 +922,14 @@ impl ShortcutAction for TranscribeAction {
                                     processed.post_process_prompt.clone(),
                                     language,
                                 ) {
-                                    Ok(_) => recording.into_iter().for_each(|r| r.keep()),
-                                    Err(err) => error!("Failed to save history entry: {}", err),
+                                    Ok(_) => {
+                                        recording.into_iter().for_each(|r| r.keep());
+                                        hm.report_saved(true);
+                                    }
+                                    Err(err) => {
+                                        error!("Failed to save history entry: {}", err);
+                                        hm.report_saved(false);
+                                    }
                                 }
                             }
 
@@ -1069,7 +1070,8 @@ impl ShortcutAction for TranscribeAction {
                                 ) {
                                     Ok(_) => recording.into_iter().for_each(|r| r.keep()),
                                     Err(save_err) => {
-                                        error!("Failed to save failed history entry: {}", save_err)
+                                        error!("Failed to save failed history entry: {}", save_err);
+                                        hm.report_saved(false);
                                     }
                                 }
                             }
@@ -1164,7 +1166,8 @@ mod tests {
     use super::{
         belongs_in_history, complete_unless_cancelled, is_blank_transcription,
         non_blank_post_processed_text, post_process_transcription, should_use_streaming_overlay,
-        strip_invisible_chars, strip_think_block, AiFailure, PostProcessOutcome, Rewrite,
+        strip_invisible_chars, strip_think_block, structured_transcription, AiFailure,
+        PostProcessOutcome, Rewrite,
     };
     use crate::settings::{get_default_settings, AppSettings, OverlayStyle};
     use std::future;
@@ -1220,6 +1223,29 @@ mod tests {
             Rewrite::Clean,
             transcription,
         ))
+    }
+
+    #[test]
+    fn an_answer_of_another_shape_is_not_pasted() {
+        let text = |answer| structured_transcription(answer);
+        assert_eq!(
+            text(r#"{"transcription":"Hello"}"#).as_deref(),
+            Some("Hello")
+        );
+        assert_eq!(
+            text("<think>hm</think>{\"transcription\":\"Hello\"}").as_deref(),
+            Some("Hello")
+        );
+        for other in [
+            "Sure! Here is your text: Hello",
+            r#"{"transcription":"Hel"#,
+            r#"{"text":"Hello"}"#,
+            r#"{"transcription":["Hello"]}"#,
+            r#"["Hello"]"#,
+            "",
+        ] {
+            assert_eq!(text(other), None, "{other}");
+        }
     }
 
     #[test]

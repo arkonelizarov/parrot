@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Parrot",
-  "version": "0.5.1",
+  "version": "1.0.0",
   "identifier": "co.superdone.parrot",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -37,6 +37,8 @@
     "targets": "all",
     "resources": ["resources/**/*"],
     "license": "MIT",
+    "category": "Productivity",
+    "copyright": "Copyright © 2025 CJ Pais. Copyright © 2026 Parrot authors. MIT License.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

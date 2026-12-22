@@ -5,7 +5,7 @@
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use log::error;
@@ -13,6 +13,7 @@ use serde::Serialize;
 use tauri::tray::{MouseButtonState, TrayIcon, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
+use crate::autostart::{self, Refusal};
 use crate::managers::history::HistoryManager;
 use crate::settings::{self, AppSettings, ShortcutActivation};
 use crate::tray_i18n::TrayStrings;
@@ -31,6 +32,12 @@ unsafe extern "C" {
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
+/// Until the window is opened again.
+static LAUNCH_REFUSED: Mutex<Option<Refusal>> = Mutex::new(None);
+
+fn lock(refused: &Mutex<Option<Refusal>>) -> MutexGuard<'_, Option<Refusal>> {
+    refused.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// What the window shows, as `MenuState` in the Swift file reads it.
 #[derive(Serialize)]
@@ -43,6 +50,8 @@ struct MenuState<'a> {
     update: Option<String>,
     recent: Vec<Recent<'a>>,
     auto_launch: bool,
+    /// What came of the last click on Auto-launch, if macOS refused.
+    launch_note: Option<&'a str>,
     auto_update: bool,
     strings: serde_json::Value,
 }
@@ -62,6 +71,7 @@ pub struct Inputs {
     activation: ShortcutActivation,
     update: updates::UpdateStatus,
     auto_launch: bool,
+    launch_refused: Option<Refusal>,
     auto_update: bool,
     version: String,
 }
@@ -78,7 +88,8 @@ impl Inputs {
                 .unwrap_or_default(),
             activation: settings.shortcut_activation,
             update: updates::status(app),
-            auto_launch: settings.autostart_enabled,
+            auto_launch: autostart::was_on(),
+            launch_refused: *lock(&LAUNCH_REFUSED),
             auto_update: settings.auto_update,
             version: app.package_info().version.to_string(),
         }
@@ -212,6 +223,10 @@ fn state<'a>(
             .map(|(id, line)| Recent { id: *id, line })
             .collect(),
         auto_launch: inputs.auto_launch,
+        launch_note: inputs.launch_refused.map(|refusal| match refusal {
+            Refusal::NeedsApproval => strings.launch_needs_approval.as_str(),
+            Refusal::Failed => strings.launch_failed.as_str(),
+        }),
         auto_update: inputs.auto_update,
         strings: serde_json::json!({
             "settings": strings.settings,
@@ -292,9 +307,13 @@ fn act(app: &AppHandle, action: &str) -> bool {
     let result = match action {
         "opened" => {
             OPEN.store(true, Ordering::SeqCst);
+            *lock(&LAUNCH_REFUSED) = None;
             // Off the main thread: it reads the history and may wait for it.
             let app = app.clone();
-            std::thread::spawn(move || tray::sync_tray(&app));
+            std::thread::spawn(move || {
+                autostart::is_on(&app);
+                tray::sync_tray(&app);
+            });
             Ok(())
         }
         "closed" => {
@@ -318,8 +337,16 @@ fn act(app: &AppHandle, action: &str) -> bool {
             Ok(())
         }
         "auto-launch" => {
-            let on = settings::get_settings(app).autostart_enabled;
-            shortcut::change_autostart_setting(app.clone(), !on)
+            // The other way around from what the icon shows.
+            let on = autostart::was_on();
+            let result = shortcut::change_autostart_setting(app.clone(), !on);
+            *lock(&LAUNCH_REFUSED) = match &result {
+                Ok(()) => None,
+                Err(code) if code == Refusal::NeedsApproval.code() => Some(Refusal::NeedsApproval),
+                Err(_) => Some(Refusal::Failed),
+            };
+            tray::update_tray_menu(app);
+            result
         }
         "auto-update" => {
             let on = settings::get_settings(app).auto_update;
@@ -354,6 +381,7 @@ pub fn test_inputs() -> Inputs {
         activation: ShortcutActivation::HoldOrToggle,
         update: updates::UpdateStatus::default(),
         auto_launch: true,
+        launch_refused: None,
         auto_update: false,
         version: "1.2.3".into(),
     }
@@ -427,6 +455,22 @@ mod tests {
             assert!(swift.contains(&format!("\"{name}\"")), "{name} is unused");
             assert_ne!(text, "", "{name} has no text");
         }
+    }
+
+    #[test]
+    fn says_why_auto_launch_stays_off() {
+        let mut inputs = inputs();
+        assert_eq!(json(&inputs, false)["launchNote"], serde_json::Value::Null);
+        inputs.launch_refused = Some(Refusal::NeedsApproval);
+        assert_eq!(
+            json(&inputs, false)["launchNote"],
+            "Allow Parrot in System Settings → General → Login Items."
+        );
+        inputs.launch_refused = Some(Refusal::Failed);
+        assert_eq!(
+            json(&inputs, false)["launchNote"],
+            "Could not change Auto-launch."
+        );
     }
 
     #[test]

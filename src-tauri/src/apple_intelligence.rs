@@ -17,6 +17,7 @@ extern "C" {
 
 // Safe wrapper functions
 pub fn check_apple_intelligence_availability() -> bool {
+    // SAFETY: takes nothing and returns a number.
     unsafe { is_apple_intelligence_available() == 1 }
 }
 
@@ -38,6 +39,7 @@ pub fn process_text_with_system_prompt(
     let system_cstr = CString::new(system_prompt).map_err(|e| e.to_string())?;
     let user_cstr = CString::new(user_content).map_err(|e| e.to_string())?;
 
+    // SAFETY: both strings live until the call returns, and end with a zero.
     let response_ptr = unsafe {
         process_text_with_system_prompt_apple(system_cstr.as_ptr(), user_cstr.as_ptr(), max_tokens)
     };
@@ -46,18 +48,21 @@ pub fn process_text_with_system_prompt(
         return Err("Null response from Apple LLM".to_string());
     }
 
+    // SAFETY: not null, made by the Swift side, and freed only at the end.
     let response = unsafe { &*response_ptr };
 
     let result = if response.success == 1 {
         if response.response.is_null() {
             Ok(String::new())
         } else {
+            // SAFETY: not null, and a copy by `strdup`, so it ends with a zero.
             let c_str = unsafe { CStr::from_ptr(response.response) };
             let rust_str = c_str.to_string_lossy().into_owned();
             Ok(rust_str)
         }
     } else {
         let error_c_str = if !response.error_message.is_null() {
+            // SAFETY: as above.
             unsafe { CStr::from_ptr(response.error_message) }
         } else {
             c"Unknown error"
@@ -67,6 +72,7 @@ pub fn process_text_with_system_prompt(
     };
 
     // Clean up the response
+    // SAFETY: nothing above is borrowed from it any more, and it is freed once.
     unsafe { free_apple_llm_response(response_ptr) };
 
     result

@@ -8,7 +8,7 @@
 
 Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk, and the text appears where your cursor is. Speech is recognized on the Mac itself.
 
-### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip)
+### [Download for Mac](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.dmg)
 
 <img src="docs/screenshot.png" width="460" alt="The Parrot window: three shortcuts for dictation, an instruction for AI and a translation to English, and a few settings below">
 
@@ -30,7 +30,7 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 ## Get started
 
-1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.zip), move it to Applications and open it.
+1. [Download Parrot](https://github.com/arkonelizarov/parrot/releases/latest/download/Parrot.dmg), open it and drag Parrot to Applications. Then open Parrot there.
 2. Allow the microphone, so Parrot can hear you, and Accessibility, so it can type into other apps. Let it download its speech model, about 250 MB.
 3. Press <kbd>⌥</kbd> <kbd>Space</kbd> and talk. Press it again to stop.
 4. For the two AI shortcuts, paste an API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras.
@@ -39,7 +39,7 @@ You can change every shortcut, and the prompt behind each AI one. Parrot needs a
 
 ## Update
 
-Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and its window is closed. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot doesn't contact GitHub at all. Your settings, history and permissions stay.
+Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and nobody has touched its window for five minutes. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot doesn't contact GitHub at all. Your settings, history and permissions stay.
 
 Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key. If Login Items in System Settings still lists Say, remove it there.
 
@@ -56,6 +56,17 @@ Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, qu
 - `~/Library/Application Support/co.superdone.parrot`: your settings, texts and recordings
 - `~/.cache/huggingface/hub/models--handy-computer--…`: the speech models
 - `co.superdone.parrot` in `~/Library/Logs`, `~/Library/Caches` and `~/Library/WebKit`
+
+If you back up with Time Machine, your settings, texts and recordings are in the backup too, and so is the AI key, which only your Mac password opens. Delete them there as well if you want them gone.
+
+## The shortcuts stopped working
+
+While you type a password, macOS hides the keyboard from every other app. It calls this Secure Input. Sometimes an app leaves it on, and then Parrot can't see its shortcuts. Parrot names the app if macOS tells it.
+
+1. Click out of any password field, or finish typing the password.
+2. In Terminal, open the **Terminal** menu and switch **Secure Keyboard Entry** off. iTerm has the same item in its **iTerm2** menu.
+3. Quit the app that Parrot names, and open it again.
+4. If that doesn't help, lock the Mac, unlock it with your password, or restart it.
 
 ## Questions
 

@@ -32,9 +32,12 @@
   --dark-color-rec: #ff6257;
 
   /* Status colors. Each has a -wash tint below. */
-  --light-color-warning: #d97706;
-  --light-color-error: #dc2626;
+  --light-color-warning: #d07005;
+  --light-color-error: #d52020;
   --dark-color-warning: #fbbf24;
+  /* Dark enough to read, and to see on its own wash. */
+  --light-color-warning-ink: #92400e;
+  --dark-color-warning-ink: var(--dark-color-warning);
   --dark-color-error: #f87171;
 
   /* Success. */
@@ -121,6 +124,7 @@
   --color-rec: var(--light-color-rec);
   --color-logo-primary: var(--light-color-logo-primary);
   --color-warning: var(--light-color-warning);
+  --color-warning-ink: var(--light-color-warning-ink);
   --color-error: var(--light-color-error);
   --color-moss: var(--light-color-moss);
   --color-plum: var(--light-color-plum);
@@ -159,6 +163,7 @@
     --color-rec: var(--dark-color-rec);
     --color-logo-primary: var(--dark-color-logo-primary);
     --color-warning: var(--dark-color-warning);
+    --color-warning-ink: var(--dark-color-warning-ink);
     --color-error: var(--dark-color-error);
     --color-moss: var(--dark-color-moss);
     --color-plum: var(--dark-color-plum);
@@ -186,7 +191,7 @@
       0 0 0 1px rgba(90, 169, 255, 0.2), 0 10px 26px -10px rgba(0, 0, 0, 0.6);
     --light-color-moss-wash: #dee7e4;
     --dark-color-moss-wash: #2d3733;
-    --light-color-warning-wash: #f3e7da;
+    --light-color-warning-wash: #f1e6da;
     --dark-color-warning-wash: #3e3521;
     --light-color-error-wash: #f3dddd;
     --dark-color-error-wash: #3d2a2c;

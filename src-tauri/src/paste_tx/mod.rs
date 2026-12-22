@@ -47,11 +47,10 @@ use macos as platform;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
-/// Puts `text` on the clipboard, marked so that clipboard managers don't keep it.
 #[cfg(target_os = "macos")]
-pub fn write_concealed(text: &str) -> Result<(), String> {
-    macos::write_concealed(&objc2_app_kit::NSPasteboard::generalPasteboard(), text)
-}
+mod borrowed;
+#[cfg(target_os = "macos")]
+pub use borrowed::{borrow_clipboard, take_clipboard};
 
 /// How long after the *last* observed read the transcript stays on the
 /// clipboard before restoring. Covers applications that read the clipboard

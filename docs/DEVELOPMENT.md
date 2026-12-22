@@ -15,7 +15,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is open (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The Update button is there only where macOS doesn't let Parrot replace itself.
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. `latest.json` is the one answer read without a limit on its size, because the updater plugin has no setting for one. It comes only from GitHub over HTTPS and has 30 seconds, and the archive it names is checked on its own. The Update button is there only where macOS doesn't let Parrot replace itself.
 
 ## Architecture
 
@@ -55,7 +55,7 @@ flowchart LR
 | `recordings/`         | WAV           | `managers/history.rs` |
 | `models/`             | GGUF and JSON | `managers/model.rs`   |
 
-Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default.
+Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default. A damaged history is kept as `history.damaged-1.db` until someone presses Delete all, or until its time is up if Keep is set to a period, and the new one lists the recordings that are still there, without their texts. Time Machine backs all of this up, along with the Keychain.
 
 **Network.** GitHub for updates, while Auto-update is on. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
 
@@ -63,7 +63,7 @@ Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The
 
 - An update: its signature, developer, version and contents, in `updates.rs`.
 - A model: its SHA-256, in `managers/model/checked.rs`.
-- An answer from the AI: cleaned of hidden and control characters, in `actions.rs`.
+- An answer from the AI: read up to a limit in `llm_client.rs`, and pasted only if it has the shape it was asked for, cleaned of hidden and control characters, in `actions.rs`.
 - A call from a window: `capabilities/` lists the commands each one may use.
 - The settings file: `settings_file.rs` and `settings.rs`.
 
@@ -98,7 +98,17 @@ Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Ca
 scripts/release.sh notes.md
 ```
 
-It builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub along with the feed the app updates from (`scripts/update-feed.sh`). The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
+If the libraries changed, run `bun run licenses` first: the app ships their license texts. The script builds Parrot on your Mac, has Apple notarize it with the developer account signed in to Xcode (`scripts/notarize.sh`), and publishes it on GitHub. The same app is in every file of a release:
+
+- `Parrot.dmg` is what people download: they open it and drag Parrot to Applications. `scripts/dmg` makes it, and is the same for all Superdone apps, so don't change it here. The image itself isn't signed, only the app in it.
+- `Parrot.app.tar.gz` and `latest.json` are what installed copies update from (`scripts/update-feed.sh`). They look for these names.
+- `Parrot.zip` is for `scripts/update.sh`.
+
+Opened right from the image, Parrot asks to be moved to Applications. Until then it asks for no permissions, doesn't update itself and doesn't turn Auto-launch on by itself. Turned on there by hand, it is set up anew at the first start from Applications.
+
+The debug symbols of every release are kept on the Mac that built it, in `~/Library/Developer/Parrot Symbols` (`scripts/keep-symbols.sh`). A crash report can't be read without them.
+
+The key that signs updates is in the login Keychain as `co.superdone.say.updater-key`, still under the old name; if it is lost, everyone has to download Parrot again. Keep the released app in Applications: a build signed with another certificate makes macOS ask for the permissions again.
 
 ## Icons
 

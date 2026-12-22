@@ -3,6 +3,7 @@
 //! Both need the user's own API key.
 
 use tauri::AppHandle;
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::settings::{self, AppSettings, PostProcessProvider};
 
@@ -160,7 +161,7 @@ pub fn set_ai_prompt(app: AppHandle, binding_id: String, text: String) -> Result
 }
 
 /// Checks the key with its service, then saves it and turns the two shortcuts
-/// on. An empty key removes the saved one and turns them off.
+/// on. An empty key removes every saved one and turns them off.
 ///
 /// Fails with `unknown-key` when no service has keys like it, `rejected` when
 /// the service refuses it, `not-saved` when the Keychain does, or `unreachable`.
@@ -169,12 +170,10 @@ pub fn set_ai_prompt(app: AppHandle, binding_id: String, text: String) -> Result
 pub async fn set_ai_key(app: AppHandle, api_key: String) -> Result<(), String> {
     let key = api_key.trim().to_string();
     if key.is_empty() {
-        let provider = settings::get_settings(&app).post_process_provider_id;
         // First, so that the key is out of use even if it can't be deleted.
         crate::shortcut::change_post_process_enabled_setting(app.clone(), false)?;
-        return crate::secrets::set_ai_key(&app, &provider, "").map_err(|e| {
-            log::error!("Could not delete the AI key: {e}");
-            "not-removed".to_string()
+        return remove_keys(&settings::get_settings(&app), |provider| {
+            crate::secrets::set_ai_key(&app, provider, "")
         });
     }
 
@@ -197,6 +196,7 @@ pub async fn set_ai_key(app: AppHandle, api_key: String) -> Result<(), String> {
     let model = pick_model(provider_id, &models).ok_or("rejected")?;
 
     save_key(&app, provider_id, &key)?;
+    forget_copied_key(&app, &key);
     let mut settings = settings::get_settings(&app);
     settings.post_process_provider_id = provider_id.to_string();
     settings
@@ -204,6 +204,49 @@ pub async fn set_ai_key(app: AppHandle, api_key: String) -> Result<(), String> {
         .insert(provider_id.to_string(), model);
     settings::write_settings(&app, settings);
     crate::shortcut::change_post_process_enabled_setting(app, true)
+}
+
+/// The keys of all services: one may be left from before the settings were lost, or
+/// from a service that was used earlier. Goes on if one can't be deleted.
+fn remove_keys(
+    settings: &AppSettings,
+    mut remove: impl FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut all_gone = true;
+    for provider in &settings.post_process_providers {
+        if let Err(e) = remove(&provider.id) {
+            log::error!("Could not delete the AI key for '{}': {e}", provider.id);
+            all_gone = false;
+        }
+    }
+    all_gone.then_some(()).ok_or("not-removed".to_string())
+}
+
+/// Whether a key is kept that the two shortcuts don't use, such as one that couldn't
+/// be deleted.
+#[tauri::command]
+#[specta::specta]
+pub async fn has_unused_ai_key(app: AppHandle) -> bool {
+    let settings = settings::get_settings(&app);
+    !settings.post_process_enabled
+        && settings
+            .post_process_providers
+            .iter()
+            .any(|provider| crate::secrets::has_ai_key(&settings, &provider.id))
+}
+
+/// The key was most likely pasted. It doesn't have to stay where every app can read
+/// it, unless something else was copied since.
+fn forget_copied_key(app: &AppHandle, key: &str) {
+    let clipboard = app.clipboard();
+    if clipboard
+        .read_text()
+        .is_ok_and(|copied| copied.trim() == key)
+    {
+        if let Err(e) = clipboard.clear() {
+            log::warn!("Could not take the AI key off the clipboard: {e}");
+        }
+    }
 }
 
 fn save_key(app: &AppHandle, provider_id: &str, key: &str) -> Result<(), String> {
@@ -279,6 +322,26 @@ mod tests {
         assert!(Rewrite::English
             .prompt(&settings)
             .contains("TRANSLATE MEANING"));
+    }
+
+    #[test]
+    fn removing_the_key_removes_those_of_every_service() {
+        let settings = settings::get_default_settings();
+        let mut asked = Vec::new();
+        let removed = remove_keys(&settings, |provider| {
+            asked.push(provider.to_string());
+            if provider == "anthropic" {
+                Err("refused".to_string())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(removed, Err("not-removed".to_string()));
+        for key in ["sk-ant-x", "sk-or-x", "gsk_x", "csk-x", "sk-x"] {
+            let provider = provider_of_key(key).unwrap();
+            assert!(asked.iter().any(|id| id == provider), "{provider}");
+        }
+        assert_eq!(remove_keys(&settings, |_| Ok(())), Ok(()));
     }
 
     #[test]

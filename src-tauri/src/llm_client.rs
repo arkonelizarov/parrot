@@ -437,6 +437,34 @@ pub async fn send_chat_completion(
     .await
 }
 
+/// The longest answer is far below this. The longest model list has about 1 MB.
+const MAX_ANSWER: usize = 16 * 1024 * 1024;
+
+/// Reads an answer, but never more than Parrot has any use for.
+async fn read_json<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+) -> Result<T, String> {
+    let bytes = read_at_most(MAX_ANSWER, response).await?;
+    // Without what it says: that can quote the dictation.
+    serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Failed to parse API response: {:?} error", e.classify()))
+}
+
+async fn read_at_most(limit: usize, mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| report_reqwest_error("Failed to read API response", &e))?
+    {
+        if bytes.len() + chunk.len() > limit {
+            return Err(format!("API response is longer than {limit} bytes"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 /// Send a chat completion request with structured output support.
 /// When json_schema is provided, uses structured outputs mode.
 /// system_prompt is used as the system message when provided.
@@ -561,10 +589,7 @@ pub async fn send_chat_completion_with_schema(
         return Err(format!("API request failed with status {status}"));
     }
 
-    let completion: ChatCompletionResponse = response
-        .json()
-        .await
-        .map_err(|e| report_reqwest_error("Failed to parse API response", &e))?;
+    let completion: ChatCompletionResponse = read_json(response).await?;
 
     let Some(choice) = completion.choices.into_iter().next() else {
         return Ok(None);
@@ -644,10 +669,7 @@ async fn send_anthropic_message(
         return Err(format!("API request failed with status {status}"));
     }
 
-    let message: AnthropicMessagesResponse = response
-        .json()
-        .await
-        .map_err(|e| report_reqwest_error("Failed to parse API response", &e))?;
+    let message: AnthropicMessagesResponse = read_json(response).await?;
 
     // A response cut off at the token budget is incomplete; pasting it would
     // silently drop the end of the dictation.
@@ -696,10 +718,7 @@ pub async fn fetch_models(
         return Err(format!("Model list request failed ({status})"));
     }
 
-    let parsed: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| report_reqwest_error("Failed to parse model list response", &e))?;
+    let parsed: serde_json::Value = read_json(response).await?;
 
     let mut models = Vec::new();
 
@@ -782,6 +801,18 @@ mod tests {
             reasoning,
         };
         serde_json::to_value(&request).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_endless_answer_is_dropped() {
+        let url = serve_one_response("200 OK", &"x".repeat(1000)).await;
+        let get = || reqwest::get(url.clone());
+        let error = read_at_most(999, get().await.unwrap()).await.unwrap_err();
+        assert!(error.contains("longer than 999"), "{error}");
+
+        let url = serve_one_response("200 OK", &"x".repeat(1000)).await;
+        let read = read_at_most(1000, reqwest::get(url).await.unwrap()).await;
+        assert_eq!(read.unwrap().len(), 1000);
     }
 
     async fn serve_one_response(status: &str, body: &str) -> String {

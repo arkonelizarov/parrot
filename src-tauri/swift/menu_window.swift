@@ -18,6 +18,8 @@ private struct MenuState: Decodable, Equatable {
     var update: String?
     var recent: [Recent] = []
     var autoLaunch = false
+    /// Why a click on Auto-launch did nothing.
+    var launchNote: String?
     var autoUpdate = false
     /// Every text that doesn't depend on the state, by name.
     var strings: [String: String] = [:]
@@ -39,6 +41,7 @@ private struct MenuState: Decodable, Equatable {
     func copy(_ id: Int64) {
         guard act("copy:\(id)") else { return }
         copied = id
+        AccessibilityNotification.Announcement(text("copied")).post()
         Task {
             try? await Task.sleep(for: .seconds(1.5))
             if copied == id { copied = nil }
@@ -85,6 +88,9 @@ private struct MenuView: View {
                 Text(model.text("empty")).font(.callout).foregroundStyle(.secondary)
             } else {
                 rows
+            }
+            if let note = state.launchNote {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             footer
         }
@@ -392,7 +398,10 @@ public func parrotMenuAttach(_ button: UnsafeMutableRawPointer) {
 public func parrotMenuShowState(_ json: UnsafePointer<CChar>) -> Bool {
     guard let state = try? JSONDecoder().decode(MenuState.self, from: Data(String(cString: json).utf8)) else { return false }
     MainActor.assumeIsolated {
-        if MenuWindow.shared.model.state != state { MenuWindow.shared.model.state = state }
+        let model = MenuWindow.shared.model
+        guard model.state != state else { return }
+        if let note = state.launchNote, note != model.state.launchNote { AccessibilityNotification.Announcement(note).post() }
+        model.state = state
     }
     return true
 }
