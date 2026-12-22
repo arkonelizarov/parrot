@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
 import {
   CircleOff,
   CirclePlay,
@@ -65,7 +64,8 @@ export const AppIcons: React.FC = () => {
     : t(update ? "app.autoUpdateOn" : "app.autoUpdateOff", { version });
 
   useEffect(() => {
-    getVersion()
+    commands
+      .appVersion()
       .then(setVersion)
       .catch((e) => console.warn("Failed to read the version:", e));
   }, []);

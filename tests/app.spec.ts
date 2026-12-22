@@ -54,7 +54,7 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
             calls.push(command);
             if (command.startsWith("plugin:macos-permissions"))
               return answers.permissions;
-            if (command === "plugin:app|version") return "1.0.0";
+            if (command === "app_version") return "1.0.0 (21)";
             if (command === "plugin:event|listen") return id++;
             const answer = answers[command] as { refused?: string } | undefined;
             if (answer?.refused) throw answer.refused;
@@ -117,6 +117,13 @@ test("asks before a dictation is deleted", async ({ page }) => {
   await question.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText(ENTRY.transcription_text)).toBeHidden();
   expect(await calls(page, "delete_history_entry")).toBe(1);
+});
+
+test("names the version as Apple does, with the build", async ({ page }) => {
+  await open(page);
+  await expect(
+    page.getByText(/^Auto-update (on|off), 1\.0\.0 \(21\)$/),
+  ).toBeAttached();
 });
 
 test("a refused setting goes back and says so", async ({ page }) => {

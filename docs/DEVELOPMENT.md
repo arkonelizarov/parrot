@@ -92,7 +92,9 @@ They need your own API key from Anthropic, OpenAI, OpenRouter, Groq or Cerebras,
 
 ## Release
 
-Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` on a branch, and merge it to `main` with a pull request: `main` takes no direct pushes. A release can't be changed once it is out, so a mistake is fixed with a new version. Then, on `main`:
+Raise `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, and the build `bundle.macOS.bundleVersion` in `src-tauri/tauri.conf.json` by one, on a branch, and merge it to `main` with a pull request: `main` takes no direct pushes. A release can't be changed once it is out, so a mistake is fixed with a new version.
+
+Parrot writes its version as Apple does, "1.0.2 (12)": the version, then the build in brackets. The build counts every release since the first, so the next one is the number of releases out plus one; it never goes back or skips one. The release on GitHub is named "Parrot 1.0.2 (12)", and the notes name it the same way. The tag (`v1.0.2`) and the files go without the build. An installed copy takes an update only if both the version and the build are newer than its own. Then, on `main`:
 
 ```bash
 scripts/release.sh notes.md

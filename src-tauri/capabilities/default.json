@@ -48,6 +48,7 @@
     "allow-change-auto-submit-key-setting",
     "allow-is-just-renamed",
     "allow-runs-from-a-disk-image",
+    "allow-app-version",
     "allow-finish-rename",
     "allow-set-ai-key",
     "allow-set-unsaved-input",

@@ -14,12 +14,16 @@ TAURI_SIGNING_PRIVATE_KEY=$(security find-generic-password -s co.superdone.say.u
 
 # Parrot leaves out a release its macOS is too old for, see `fits_this_system`.
 MINIMUM=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist")
+# And one that isn't a newer build, see `is_newer_build`.
+BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist")
+[[ $BUILD =~ ^[1-9][0-9]*$ ]] || { echo "The build of $APP is $BUILD, not a number"; exit 1; }
 
-python3 - "$VERSION" "$NOTES" "$URL/Parrot.app.tar.gz" "$ARCHIVE.sig" "$OUT/latest.json" "$MINIMUM" <<'PY'
+python3 - "$VERSION" "$NOTES" "$URL/Parrot.app.tar.gz" "$ARCHIVE.sig" "$OUT/latest.json" "$MINIMUM" "$BUILD" <<'PY'
 import datetime, json, sys
-version, notes, url, signature, out, minimum = sys.argv[1:]
+version, notes, url, signature, out, minimum, build = sys.argv[1:]
 json.dump({
     "version": version,
+    "build": int(build),
     "minimum_system_version": minimum,
     "notes": open(notes).read().strip(),
     "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

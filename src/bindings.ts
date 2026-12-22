@@ -243,6 +243,12 @@ async setUnsavedInput(unsaved: boolean) : Promise<void> {
  * Whether a key is kept that the two shortcuts don't use, such as one that couldn't
  * be deleted.
  */
+/**
+ * The version of this copy of Parrot as people see it: "1.0.2 (12)".
+ */
+async appVersion() : Promise<string> {
+    return await TAURI_INVOKE("app_version");
+},
 async hasUnusedAiKey() : Promise<boolean> {
     return await TAURI_INVOKE("has_unused_ai_key");
 },
