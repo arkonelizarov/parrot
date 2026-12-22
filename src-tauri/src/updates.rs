@@ -1089,6 +1089,8 @@ mod tests {
         assert!(!is_newer_build(&release(serde_json::json!(21)), Some(21)));
         assert!(!is_newer_build(&release(serde_json::json!(20)), Some(21)));
         assert!(!is_newer_build(&release(serde_json::json!("x")), Some(21)));
+        // A copy whose build was its version, "1.0.0", takes any numbered build.
+        assert!(is_newer_build(&release(serde_json::json!(21)), None));
         // A feed that doesn't say its build is never newer.
         assert!(!is_newer_build(&serde_json::json!({}), Some(21)));
         assert!(!is_newer_build(&serde_json::json!({}), None));
