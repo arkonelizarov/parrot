@@ -5,7 +5,7 @@
 //! words are compared by their sounds, which are the same for "Voyk" and
 //! "Войк". What still comes out wrong can be added to a word as heard.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -91,9 +91,21 @@ pub fn apply(text: &str, words: &[DictionaryWord]) -> String {
         .iter()
         .map(|token| sounds(&token.lower, Reading::default()))
         .collect();
+    // A word said again sounds the same again.
+    let mut known = HashMap::new();
     // The best word for the tokens from each one on.
     let found: Vec<Option<Match>> = (0..tokens.len())
-        .map(|start| best_from(text, &tokens, &keys, start, longest, &dictionary))
+        .map(|start| {
+            best_from(
+                text,
+                &tokens,
+                &keys,
+                start,
+                longest,
+                &dictionary,
+                &mut known,
+            )
+        })
         .collect();
 
     let mut result = String::with_capacity(text.len());
@@ -152,6 +164,7 @@ fn tokens(text: &str) -> Vec<Token> {
     tokens
 }
 
+#[derive(Clone)]
 struct Match {
     cost: u32,
     /// How many tokens of the text it takes.
@@ -233,13 +246,14 @@ fn is_russian(c: char) -> bool {
 const SOUNDS_SAME: u32 = 1;
 const WITH_ENDING: u32 = 1;
 
-fn best_from(
+fn best_from<'t>(
     text: &str,
-    tokens: &[Token],
+    tokens: &'t [Token],
     keys: &[Vec<char>],
     start: usize,
     longest: usize,
     dictionary: &[Compiled],
+    known: &mut HashMap<&'t str, Option<Match>>,
 ) -> Option<Match> {
     let mut best: Option<Match> = None;
     let mut offer = |candidate: Match| {
@@ -254,10 +268,8 @@ fn best_from(
         if count > 1 && !joined(&text[window[count - 2].end..window[count - 1].start]) {
             break;
         }
-        // Part of an address.
-        if text[..window[0].start].ends_with(['@', '.', '_'])
-            || text[window[count - 1].end..].starts_with(['@', '_'])
-        {
+        let place = place_in_address(text, window[0].start, window[count - 1].end);
+        if place == Place::Part {
             continue;
         }
         let letters: String = window.iter().map(|t| t.lower.as_str()).collect();
@@ -295,47 +307,100 @@ fn best_from(
                 });
                 continue;
             }
-            let mut heard = |cost: Option<u32>, extra: u32, written: String| {
-                if let Some(cost) = cost {
+            // Short words side by side add up to anything: "да то".
+            if (2..=MAX_SPLIT).contains(&count) && key.len() >= 6 && place == Place::Outside {
+                let allowed = match key.len() {
+                    ..=6 => 0,
+                    7 => 1,
+                    _ => 2,
+                };
+                if let Some(cost) = closest(&key, &entry.keys, |_| allowed) {
                     offer(Match {
-                        cost: SOUNDS_SAME + cost + extra,
+                        cost: SOUNDS_SAME + cost,
                         tokens: count,
-                        written,
+                        written: entry.word.to_string(),
                         already_after: 0,
                     });
                 }
-            };
-            if count > 1 {
-                // Short words side by side add up to anything: "да то".
-                if count <= MAX_SPLIT && key.len() >= 6 {
-                    let allowed = match key.len() {
-                        ..=6 => 0,
-                        7 => 1,
-                        _ => 2,
-                    };
-                    let cost = closest(&key, &entry.keys, |_| allowed);
-                    heard(cost, 0, entry.word.to_string());
-                }
-                continue;
             }
-            heard(
-                closest(&key, &entry.keys, allowed),
-                0,
-                entry.word.to_string(),
-            );
-            for (stem, ending) in endings(&window[0].lower) {
-                let key = sounds(stem, Reading::default());
-                if key.len() < 4 {
-                    continue;
-                }
-                let cost = closest(&key, &entry.keys, allowed);
-                heard(cost, WITH_ENDING, entry.with_ending(ending, false));
-                let cost = closest(&key, &entry.stems, allowed);
-                heard(cost, WITH_ENDING, entry.with_ending(ending, true));
+        }
+        if count == 1 {
+            let heard = known
+                .entry(&window[0].lower)
+                .or_insert_with(|| sounds_like(&window[0].lower, &key, dictionary));
+            if let Some(heard) = heard {
+                offer(heard.clone());
             }
         }
     }
     best
+}
+
+/// The word that `heard`, a single one, sounds like most.
+fn sounds_like(heard: &str, key: &[char], dictionary: &[Compiled]) -> Option<Match> {
+    let mut best: Option<Match> = None;
+    let mut offer = |cost: Option<u32>, written: &dyn Fn() -> String| {
+        let Some(cost) = cost.map(|cost| SOUNDS_SAME + cost) else {
+            return;
+        };
+        if best.as_ref().is_none_or(|best| cost < best.cost) {
+            best = Some(Match {
+                cost,
+                tokens: 1,
+                written: written(),
+                already_after: 0,
+            });
+        }
+    };
+    let cut: Vec<(&str, Vec<char>)> = endings(heard)
+        .map(|(stem, ending)| (ending, sounds(stem, Reading::default())))
+        .filter(|(_, key)| key.len() >= 4)
+        .collect();
+    for entry in dictionary {
+        offer(closest(key, &entry.keys, allowed), &|| {
+            entry.word.to_string()
+        });
+        for (ending, key) in &cut {
+            let with_ending = |cost: Option<u32>| cost.map(|cost| cost + WITH_ENDING);
+            offer(with_ending(closest(key, &entry.keys, allowed)), &|| {
+                entry.with_ending(ending, false)
+            });
+            offer(with_ending(closest(key, &entry.stems, allowed)), &|| {
+                entry.with_ending(ending, true)
+            });
+        }
+    }
+    best
+}
+
+#[derive(PartialEq, Eq)]
+enum Place {
+    Outside,
+    /// It looks like an address, and this is all of it: "Node.js".
+    Whole,
+    Part,
+}
+
+/// Where `start..end` stands to an address, a path or a file's name, in which
+/// a letter in another case may lead elsewhere.
+fn place_in_address(text: &str, start: usize, end: usize) -> Place {
+    let from = text[..start].rfind(char::is_whitespace).map_or(0, |at| {
+        at + text[at..].chars().next().map_or(0, char::len_utf8)
+    });
+    let to = text[end..]
+        .find(char::is_whitespace)
+        .map_or(text.len(), |at| end + at);
+    let run = text[from..to].trim_matches(|c: char| !c.is_alphanumeric() && c != '/');
+    let dotted = run.match_indices('.').any(|(at, _)| {
+        run[..at].ends_with(char::is_alphanumeric) && run[at + 1..].starts_with(char::is_alphabetic)
+    });
+    if !dotted && !run.contains(['/', '\\', '@', '_']) {
+        Place::Outside
+    } else if run == &text[start..end] {
+        Place::Whole
+    } else {
+        Place::Part
+    }
 }
 
 /// Whether what stands between two tokens may be inside one name.
@@ -375,7 +440,8 @@ fn closest(heard: &[char], keys: &[Vec<char>], allowed: impl Fn(usize) -> u32) -
             let limit = allowed(key.len());
             // People get the beginning of a name right.
             let first = swap(*heard.first()?, *key.first()?);
-            if first > 2 || heard.len().abs_diff(key.len()) > 3 {
+            // Every sound more or less costs at least two.
+            if first > 2 || heard.len().abs_diff(key.len()) as u32 * 2 > limit {
                 return None;
             }
             Some(distance(heard, key)).filter(|cost| *cost <= limit)
@@ -690,6 +756,7 @@ mod tests {
                 ("gpt 4", "GPT-4"),
                 ("GPT-5 and gpt 44", "GPT-5 and gpt 44"),
                 ("Open. AI", "Open. AI"),
+                ("Это node.js.", "Это Node.js."),
             ],
         );
     }
@@ -733,6 +800,15 @@ mod tests {
             &[
                 ("me@voik.io", "me@voik.io"),
                 ("voik@mail.com", "voik@mail.com"),
+                ("voik.io", "voik.io"),
+                ("(voik.io).", "(voik.io)."),
+                ("https://voik.io/a", "https://voik.io/a"),
+                ("voik-app.io", "voik-app.io"),
+                ("a/voik.txt", "a/voik.txt"),
+                ("/voik", "/voik"),
+                ("my_voik", "my_voik"),
+                ("Открой войк.", "Открой Voyk."),
+                ("войк... войк-2.0", "Voyk... Voyk-2.0"),
             ],
         );
     }

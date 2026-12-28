@@ -1237,7 +1237,7 @@ impl Worker {
                 for line in BufReader::new(stderr).split(b'\n') {
                     let Ok(line) = line else { break };
                     let line = String::from_utf8_lossy(&line);
-                    let line = line.strip_suffix('\r').unwrap_or(&line).to_string();
+                    let line = without_dictionary(line.strip_suffix('\r').unwrap_or(&line));
                     forward_worker_log(&line);
                     let mut tail = lock(&tail);
                     if tail.len() == STDERR_TAIL_LINES {
@@ -1493,6 +1493,19 @@ fn request_name(request: &Request) -> &'static str {
     }
 }
 
+/// The engine names a word of the dictionary that the model can't write. The
+/// user's words don't belong in the log.
+fn without_dictionary(line: &str) -> String {
+    const BEFORE: &str = "vocabulary term '";
+    match line.split_once(BEFORE) {
+        Some((start, rest)) => {
+            let end = rest.rfind("' ").map_or("", |at| &rest[at..]);
+            format!("{start}{BEFORE}…{end}")
+        }
+        None => line.to_string(),
+    }
+}
+
 /// Re-log a worker stderr line in the parent. Structured lines keep their
 /// level; anything else is raw native output.
 fn forward_worker_log(line: &str) {
@@ -1513,6 +1526,19 @@ fn forward_worker_log(line: &str) {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    #[test]
+    fn the_users_words_stay_out_of_the_log() {
+        let said =
+            "parakeet: vocabulary term 'Во'йк' has characters the model cannot write; skipped";
+        let kept = "parakeet: vocabulary term '…' has characters the model cannot write; skipped";
+        assert_eq!(without_dictionary(said), kept);
+        assert_eq!(
+            without_dictionary("vocabulary term 'Вой"),
+            "vocabulary term '…"
+        );
+        assert_eq!(without_dictionary("loaded in 5 ms"), "loaded in 5 ms");
+    }
 
     #[test]
     fn deadlines_scale_with_the_audio_above_a_floor() {

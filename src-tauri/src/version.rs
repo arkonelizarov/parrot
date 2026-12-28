@@ -13,10 +13,39 @@ pub fn label(version: &str, build: Option<u64>) -> String {
     }
 }
 
-/// The build of this copy of Parrot, from `tauri.conf.json`, which also writes
-/// it to Info.plist. It doesn't read the copy installed before: that is replaced.
-pub fn build(app: &AppHandle) -> Option<u64> {
+/// The build of the Parrot that is running, from `tauri.conf.json`, which also
+/// writes it to Info.plist.
+fn build(app: &AppHandle) -> Option<u64> {
     parse_build(app.config().bundle.macos.bundle_version.as_deref())
+}
+
+/// The build an update would replace: what is on the disk now, which may be
+/// newer than what is running if someone put it there by hand.
+pub fn installed_build(app: &AppHandle) -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    if let Some(on_disk) = std::env::current_exe()
+        .ok()
+        .and_then(|binary| build_of(crate::updates::bundle_of(&binary)?))
+    {
+        return Some(on_disk);
+    }
+    build(app)
+}
+
+/// The build in the Info.plist of `app`, read anew every time.
+#[cfg(target_os = "macos")]
+fn build_of(app: &std::path::Path) -> Option<u64> {
+    let build = plist_value(app, "CFBundleVersion").ok()?;
+    parse_build(Some(&build))
+}
+
+#[cfg(target_os = "macos")]
+pub fn plist_value(app: &std::path::Path, key: &str) -> std::io::Result<String> {
+    let plist = std::process::Command::new("/usr/libexec/PlistBuddy")
+        .args(["-c", &format!("Print :{key}")])
+        .arg(app.join("Contents/Info.plist"))
+        .output()?;
+    Ok(String::from_utf8_lossy(&plist.stdout).trim().to_string())
 }
 
 /// A build is a number. Up to 1.0.0 Parrot's was its version, "1.0.0", which
@@ -53,6 +82,28 @@ mod tests {
         assert_eq!(parse_build(Some("1.0.0")), None);
         assert_eq!(parse_build(Some("")), None);
         assert_eq!(parse_build(None), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_build_on_the_disk_is_read_anew() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder.path();
+        assert_eq!(build_of(app), None);
+        std::fs::create_dir(app.join("Contents")).unwrap();
+        for (written, build) in [("21", Some(21)), ("22", Some(22)), ("1.0.0", None)] {
+            std::fs::write(
+                app.join("Contents/Info.plist"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+                    <key>CFBundleVersion</key><string>{written}</string></dict></plist>"#
+                ),
+            )
+            .unwrap();
+            assert_eq!(build_of(app), build);
+        }
+        std::fs::write(app.join("Contents/Info.plist"), "damaged").unwrap();
+        assert_eq!(build_of(app), None);
     }
 
     #[test]

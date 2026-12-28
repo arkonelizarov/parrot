@@ -244,6 +244,10 @@ impl ModelDescriptor {
 /// smaller and faster one; Parakeet keeps more whole English sentences in
 /// Latin script. Whisper is left out: it settles on one language per stretch
 /// of audio.
+///
+/// Neither takes the dictionary as a prompt. A model that does, such as Whisper
+/// or Qwen, may answer silence by reading the list back: offer one only with a
+/// check that drops such a text.
 pub const OFFERED_MODELS: [&str; 2] = [
     "handy-computer/gigaam-v4-e2e-rnnt-gguf/gigaam-v4-e2e-rnnt-Q8_0.gguf",
     "handy-computer/parakeet-ultra-gguf/parakeet-ultra-Q8_0.gguf",
