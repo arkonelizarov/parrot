@@ -359,3 +359,22 @@ test("the keyboard goes back to the button after Escape", async ({ page }) => {
   await back("Delete");
   await back("Delete all");
 });
+
+test("the keyboard goes to Copy after a correction from History", async ({
+  page,
+}) => {
+  await open(page, { "plugin:menu|new": [1, "menu"] });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const text = page.getByText(ENTRY.transcription_text);
+  const copy = page.getByRole("button", { name: "Copy", exact: true });
+  const word = page.getByRole("textbox", { name: "Whenever Parrot hears" });
+  for (const [time, key] of ["Escape", "Enter"].entries()) {
+    await text.dblclick({ position: { x: 10, y: 10 } });
+    await text.click({ button: "right", position: { x: 10, y: 10 } });
+    await expect.poll(() => calls(page, "plugin:menu|popup")).toBe(time + 1);
+    await pickFromMenu(page, /^Correct “Move”…$/);
+    await word.fill("Voyk");
+    await word.press(key);
+    await expect(copy).toBeFocused();
+  }
+});
