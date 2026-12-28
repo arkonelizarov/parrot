@@ -5,8 +5,10 @@ export const IconButton: React.FC<{
   label: string;
   onClick: () => void;
   children: React.ReactNode;
-}> = ({ label, onClick, children }) => (
+  buttonRef?: React.Ref<HTMLButtonElement>;
+}> = ({ label, onClick, children, buttonRef }) => (
   <button
+    ref={buttonRef}
     type="button"
     onClick={onClick}
     aria-label={label}

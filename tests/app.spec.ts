@@ -336,3 +336,26 @@ test("every button is large enough to hit", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Show more" })).toBeVisible();
   expect(await small()).toEqual([]);
 });
+
+test("the keyboard goes back to the button after Escape", async ({ page }) => {
+  await open(page, {
+    get_app_settings: {
+      ...SETTINGS,
+      dictionary: [{ word: "Voyk", heard: ["воин"] }],
+    },
+  });
+  const back = async (name: string) => {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(":focus")).not.toHaveAccessibleName(name);
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+  };
+  await page.getByRole("button", { name: "Dictionary", exact: true }).click();
+  await back("Edit");
+  await back("Delete");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await back("Delete");
+  await back("Delete all");
+});

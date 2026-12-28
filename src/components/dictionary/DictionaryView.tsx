@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { ConfirmDelete } from "@/components/ui/ConfirmDelete";
 import { IconButton } from "@/components/ui/IconButton";
 import { TextInput } from "@/components/ui/TextInput";
+import { useFocusBack } from "@/hooks/useFocusBack";
 import { useSettings } from "@/hooks/useSettings";
 import { useUnsavedInput } from "@/hooks/useUnsavedInput";
 import { addWord, changeWord, removeWord } from "@/lib/dictionary";
@@ -131,6 +132,7 @@ const EditWord: React.FC<{ entry: DictionaryWord; onClose: () => void }> = ({
 const Word: React.FC<{ entry: DictionaryWord }> = ({ entry }) => {
   const { t } = useTranslation();
   const [doing, setDoing] = useState<"edit" | "delete" | null>(null);
+  const opens = useFocusBack(doing);
   const heard = entry.heard ?? [];
 
   const remove = async () => {
@@ -165,12 +167,14 @@ const Word: React.FC<{ entry: DictionaryWord }> = ({ entry }) => {
           </div>
           <span className="-me-1.5 flex shrink-0">
             <IconButton
+              buttonRef={opens("edit")}
               label={t("app.dictionary.edit")}
               onClick={() => setDoing("edit")}
             >
               <Pencil size={15} />
             </IconButton>
             <IconButton
+              buttonRef={opens("delete")}
               label={t("app.dictionary.delete")}
               onClick={() => setDoing("delete")}
             >
