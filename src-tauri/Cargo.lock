@@ -2398,7 +2398,6 @@ dependencies = [
  "isolang",
  "libc",
  "log",
- "natural",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -2417,7 +2416,6 @@ dependencies = [
  "signal-hook",
  "specta",
  "specta-typescript",
- "strsim",
  "sys-locale",
  "tauri",
  "tauri-build",
@@ -3590,15 +3588,6 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "tempfile",
-]
-
-[[package]]
-name = "natural"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65e6b44f8ddc659cde3555e0140d3441ad26cb03a1410774af1f9a19097c1867"
-dependencies = [
- "rust-stemmers",
 ]
 
 [[package]]
@@ -5265,16 +5254,6 @@ checksum = "cb11df4f58eb4c6d5506643d678899d7258b40ba85ac5eee2ec9b4a7868b9787"
 dependencies = [
  "log",
  "rusqlite",
-]
-
-[[package]]
-name = "rust-stemmers"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e46a2036019fdb888131db7a4c847a1063a7493f971ed94ea82c67eada63ca54"
-dependencies = [
- "serde",
- "serde_derive",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import "./App.css";
 import { commands } from "@/bindings";
 import { DictationView } from "@/components/dictation/DictationView";
+import { DictionaryView } from "@/components/dictionary/DictionaryView";
 import { AppIcons } from "@/components/footer/AppIcons";
 import { HistoryStats } from "@/components/footer/HistoryStats";
 import NoticeChip from "@/components/footer/NoticeChip";
@@ -17,7 +18,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { notify, useNoticeStore } from "@/stores/noticeStore";
 import { useSettingsStore } from "@/stores/settingsStore";
 
-type View = "dictation" | "history";
+type View = "dictation" | "dictionary" | "history";
 
 /** After Parrot's change of name: says what couldn't be taken over. */
 const finishRename = async (t: TFunction) => {
@@ -44,7 +45,8 @@ const finishRename = async (t: TFunction) => {
   }
 };
 
-/** The whole window: how to dictate and a few settings, or what was dictated. */
+/** The whole window: how to dictate and a few settings, the words to get
+    right, or what was dictated. */
 const MainWindow: React.FC = () => {
   const { t } = useTranslation();
   const [view, setView] = useState<View>("dictation");
@@ -81,13 +83,16 @@ const MainWindow: React.FC = () => {
           onChange={setView}
           options={[
             { value: "dictation", label: t("app.dictation") },
+            { value: "dictionary", label: t("app.dictionary.title") },
             { value: "history", label: t("app.history.title") },
           ]}
         />
       </header>
       <main ref={scrollRef} className="flex-1 overflow-y-auto px-[22px]">
         <SecureInputWarning />
-        {view === "dictation" ? <DictationView /> : <HistoryView />}
+        {view === "dictation" && <DictationView />}
+        {view === "dictionary" && <DictionaryView />}
+        {view === "history" && <HistoryView />}
       </main>
       <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-2">
         <HistoryStats />

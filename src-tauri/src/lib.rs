@@ -9,6 +9,7 @@ mod chinese_script;
 pub mod cli;
 mod clipboard;
 mod commands;
+mod dictionary;
 pub mod engine_supervisor;
 mod helpers;
 mod input;
@@ -831,7 +832,6 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::change_overlay_position_setting,
             shortcut::change_overlay_style_setting,
             shortcut::change_debug_mode_setting,
-            shortcut::change_word_correction_threshold_setting,
             shortcut::change_extra_recording_buffer_setting,
             shortcut::change_language_detection_setting,
             shortcut::change_language_detection_window_setting,
@@ -858,7 +858,7 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::set_post_process_provider,
             shortcut::fetch_post_process_models,
             shortcut::set_post_process_selected_prompt,
-            shortcut::update_custom_words,
+            shortcut::update_dictionary,
             shortcut::suspend_all_bindings,
             shortcut::resume_all_bindings,
             shortcut::change_mute_while_recording_setting,

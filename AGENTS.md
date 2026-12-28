@@ -68,6 +68,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `cli.rs` - CLI argument definitions (clap derive)
 - `shortcut/` - Global keyboard shortcuts; `rules.rs` says which ones may be set
 - `paste_tx/borrowed.rs` - Takes the clipboard for a paste and gives back what was on it (macOS)
+- `dictionary.rs` - The user's own words: finds them in a transcript by how they sound, in Russian or English letters
 - `autostart.rs` - Auto-launch. What macOS says is what the windows show, not the saved setting
 - `settings.rs` - Application settings management; `settings_file.rs` reads and writes the file, and keeps a damaged one
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
@@ -88,9 +89,10 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 
 Parrot has one small window. Think twice before adding a setting to it.
 
-- `App.tsx` - Setup or the main window (Dictation and History)
+- `App.tsx` - Setup or the main window (Dictation, Dictionary and History)
 - `components/dictation/` - The three shortcuts, the AI key, the settings and the model download
-- `components/history/` - What was dictated
+- `components/dictionary/` - The user's own words
+- `components/history/` - What was dictated, and correcting a word heard wrong
 - `components/setup/` - First run, or a missing permission: permissions and the model on one screen
 - `components/notices/NoticePanel.tsx` - The one place notices are drawn, as a toast or the full list
 - `lib/models/offered.ts` - The models Parrot offers; keep in step with `OFFERED_MODELS` in `managers/model.rs`
