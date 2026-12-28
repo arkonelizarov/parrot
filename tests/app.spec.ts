@@ -31,8 +31,12 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
     (answers) => {
       let id = 1;
       const calls: string[] = [];
+      const sent: Record<string, unknown> = {};
+      const callbacks = new Map<number, unknown>();
       Object.assign(window, {
         calls,
+        sent,
+        callbacks,
         __TAURI_OS_PLUGIN_INTERNALS__: {
           platform: "macos",
           os_type: "macos",
@@ -47,11 +51,15 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
             currentWindow: { label: "main" },
             currentWebview: { windowLabel: "main", label: "main" },
           },
-          transformCallback: () => id++,
+          transformCallback: (callback: unknown) => {
+            callbacks.set(id, callback);
+            return id++;
+          },
           unregisterCallback() {},
           convertFileSrc: (path: string) => path,
-          invoke: async (command: string) => {
+          invoke: async (command: string, args?: unknown) => {
             calls.push(command);
+            sent[command] = args;
             if (command.startsWith("plugin:macos-permissions"))
               return answers.permissions;
             if (command === "app_version") return "1.0.0 (21)";
@@ -157,6 +165,106 @@ test("an unused key can be removed", async ({ page }) => {
   await open(page, { has_unused_ai_key: true });
   await page.getByRole("button", { name: "Remove key" }).click();
   expect(await calls(page, "set_ai_key")).toBe(1);
+});
+
+/** What `command` was last called with. */
+const sent = (page: Page, command: string) =>
+  page.evaluate(
+    (command) =>
+      (window as unknown as { sent: Record<string, unknown> }).sent[command],
+    command,
+  );
+
+const DICTIONARY = [{ word: "Voyk", heard: ["воин"] }];
+
+test("adds a word to the dictionary", async ({ page }) => {
+  await open(page, {
+    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
+  });
+  await page.getByText("Dictionary", { exact: true }).click();
+  await expect(page.getByText("Also heard as воин")).toBeVisible();
+  const word = page.getByRole("textbox", { name: "Add a name or a word" });
+  await word.fill(" Orvaigen ");
+  await word.press("Enter");
+  await expect(word).toHaveValue("");
+  expect(await sent(page, "update_dictionary")).toEqual({
+    words: [{ word: "Orvaigen", heard: [] }, ...DICTIONARY],
+  });
+  // One that's there keeps what it's heard as.
+  await word.fill("voyk");
+  await word.press("Enter");
+  await expect(word).toHaveValue("");
+  expect(await sent(page, "update_dictionary")).toEqual({
+    words: [{ word: "voyk", heard: ["воин"] }],
+  });
+});
+
+test("changes and deletes a word", async ({ page }) => {
+  await open(page, {
+    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
+  });
+  await page.getByText("Dictionary", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("textbox", { name: "Also heard as" }).fill("воин, вой");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
+  expect(await sent(page, "update_dictionary")).toEqual({
+    words: [{ word: "Voyk", heard: ["воин", " вой"] }],
+  });
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await expect
+    .poll(() => sent(page, "update_dictionary"))
+    .toEqual({ words: [] });
+});
+
+test("a word that can't be saved stays to be corrected", async ({ page }) => {
+  await open(page, { update_dictionary: { refused: "too-long" } });
+  await page.getByText("Dictionary", { exact: true }).click();
+  const word = page.getByRole("textbox", { name: "Add a name or a word" });
+  await word.fill("Voyk");
+  await word.press("Enter");
+  await expect(page.getByText("That's too long for a word.")).toBeVisible();
+  await expect(word).toHaveValue("Voyk");
+});
+
+/** Clicks an item of the native menu, which the page only describes. */
+const pickFromMenu = (page: Page, name: RegExp) =>
+  page.evaluate((name) => {
+    const { sent, callbacks } = window as unknown as {
+      sent: Record<
+        string,
+        { options: { items: { text: string; handler: { id: number } }[] } }
+      >;
+      callbacks: Map<number, (message: unknown) => void>;
+    };
+    const item = sent["plugin:menu|new"].options.items.find(({ text }) =>
+      new RegExp(name).test(text),
+    );
+    callbacks.get(item!.handler.id)!({ index: 0, message: "" });
+  }, name.source);
+
+test("a word heard wrong is corrected from History", async ({ page }) => {
+  await open(page, {
+    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
+    "plugin:menu|new": [1, "menu"],
+  });
+  await page.getByText("History", { exact: true }).click();
+  const text = page.getByText(ENTRY.transcription_text);
+  await text.dblclick({ position: { x: 10, y: 10 } });
+  await text.click({ button: "right", position: { x: 10, y: 10 } });
+  await expect.poll(() => calls(page, "plugin:menu|popup")).toBe(1);
+  await pickFromMenu(page, /^Correct “Move”…$/);
+  const word = page.getByRole("textbox", { name: "Whenever Parrot hears" });
+  await word.fill("Voyk");
+  await word.press("Enter");
+  await expect(word).toBeHidden();
+  expect(await sent(page, "update_dictionary")).toEqual({
+    words: [{ word: "Voyk", heard: ["воин", "Move"] }],
+  });
 });
 
 const MOVE = "Move Parrot to Applications.";

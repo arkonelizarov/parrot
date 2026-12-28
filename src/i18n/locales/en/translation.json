@@ -60,6 +60,28 @@
       "waiting": "Waiting for a connection. Parrot keeps trying",
       "cancel": "Cancel"
     },
+    "dictionary": {
+      "title": "Dictionary",
+      "placeholder": "Add a name or a word",
+      "add": "Add",
+      "note": "Write it the way it should look. Parrot gets it right from the next dictation, even when it hears it in other letters.",
+      "empty": "Names and words that Parrot keeps getting wrong",
+      "alsoHeard": "Also heard as {{list}}",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteConfirm": "Delete “{{word}}”?",
+      "written": "Written",
+      "heard": "Also heard as",
+      "heardPlaceholder": "Optional, separated by commas",
+      "cancel": "Cancel",
+      "save": "Save",
+      "teach": "Correct “{{heard}}”…",
+      "teachLabel": "Whenever Parrot hears “{{heard}}”, write",
+      "tooLong": "That's too long for a word. Up to 60 characters.",
+      "tooMany": "The dictionary is full. Delete something first.",
+      "notAWord": "A word can't have < > [ ] in it.",
+      "failed": "Couldn't save the dictionary. Try again."
+    },
     "history": {
       "title": "History",
       "empty": "What you dictate will appear here",

@@ -11,29 +11,18 @@ import { Check, Copy, Folder, Pause, Play, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, events, type HistoryEntry } from "@/bindings";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDelete, textButton } from "@/components/ui/ConfirmDelete";
 import { Dropdown } from "@/components/ui/Dropdown";
+import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
 import { useSettings } from "@/hooks/useSettings";
+import { canBeHeard } from "@/lib/dictionary";
 import { notify } from "@/stores/noticeStore";
 import { formatDateTime } from "@/utils/dateFormat";
 
-const PAGE_SIZE = 30;
+import { TeachWord } from "./TeachWord";
 
-const IconButton: React.FC<{
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}> = ({ label, onClick, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-label={label}
-    title={label}
-    className="cursor-pointer rounded-md p-1.5 text-ink-3 transition-colors hover:text-text focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary"
-  >
-    {children}
-  </button>
-);
+const PAGE_SIZE = 30;
 
 /** How long History keeps recordings: a number of them, or a time. */
 const COUNTS = [50, 100, 1000];
@@ -110,49 +99,6 @@ const Recordings: React.FC = () => {
   );
 };
 
-/** With more room to click than the text takes. */
-const textButton =
-  "-my-[4px] inline-flex min-h-[24px] cursor-pointer items-center rounded-[3px] text-[13px] focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary";
-
-/** Asks before something is gone for good. */
-const ConfirmDelete: React.FC<{
-  question: string;
-  onNo: () => void;
-  onYes: () => void;
-}> = ({ question, onNo, onYes }) => {
-  const { t } = useTranslation();
-  return (
-    <div
-      role="alertdialog"
-      aria-label={question}
-      className="flex flex-1 items-center justify-between gap-4"
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape") onNo();
-      }}
-    >
-      <span className="text-[13px]">{question}</span>
-      <span className="flex shrink-0 gap-4">
-        <button
-          type="button"
-          autoFocus
-          onClick={onNo}
-          className={`${textButton} text-ink-2 hover:text-text`}
-        >
-          {t("app.history.deleteAllNo")}
-        </button>
-        <button
-          type="button"
-          onClick={onYes}
-          className={`${textButton} text-error hover:underline`}
-        >
-          {t("app.history.deleteAllYes")}
-        </button>
-      </span>
-    </div>
-  );
-};
-
 /** What History keeps, where the recordings are, and deleting them all. */
 const Header: React.FC<{
   count: number | null;
@@ -224,6 +170,8 @@ const Entry: React.FC<{
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const [asking, setAsking] = useState(false);
+  // What was heard wrong and goes to the dictionary.
+  const [heard, setHeard] = useState<string | null>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
   // What was typed: the AI's version, if it made one.
   const text = (entry.post_processed_text || entry.transcription_text).trim();
@@ -274,6 +222,8 @@ const Entry: React.FC<{
     if (menuOpen) return;
     menuOpen = true;
     const selected = selectedBefore.current;
+    // Or the word under the pointer.
+    const wrong = selected || window.getSelection()?.toString().trim() || "";
     if (!selected) window.getSelection()?.removeAllRanges();
     try {
       const old = lastMenu;
@@ -286,6 +236,14 @@ const Entry: React.FC<{
                 {
                   text: t("app.history.copy"),
                   action: () => void copy(selected || text),
+                },
+              ]
+            : []),
+          ...(canBeHeard(wrong)
+            ? [
+                {
+                  text: t("app.dictionary.teach", { heard: wrong }),
+                  action: () => setHeard(wrong),
                 },
               ]
             : []),
@@ -307,6 +265,7 @@ const Entry: React.FC<{
       onContextMenu={(event) => void openMenu(event)}
       onKeyDown={(event) => {
         if (event.key !== "Backspace" && event.key !== "Delete") return;
+        if (event.target instanceof HTMLInputElement) return;
         event.preventDefault();
         setAsking(true);
       }}
@@ -358,6 +317,9 @@ const Entry: React.FC<{
         >
           {t(expanded ? "app.history.less" : "app.history.more")}
         </button>
+      )}
+      {heard !== null && (
+        <TeachWord heard={heard} onClose={() => setHeard(null)} />
       )}
       {asking && (
         <div className="mt-[8px] flex">

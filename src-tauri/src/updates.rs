@@ -490,7 +490,7 @@ async fn look(app: &AppHandle, tries: &mut Tries) {
     };
     match installed {
         Ok(()) => {
-            debug!("Auto-update was turned off, so the update is dropped");
+            debug!("Nothing to install any more, so the update is dropped");
             change(app, |status| *status = UpdateStatus::default());
         }
         Err(e) => {
@@ -556,7 +556,7 @@ async fn in_time<T>(
 /// The newer release, if there is one this system can run.
 async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
     let found = in_time(CHECK_TIMEOUT, app.updater()?.check()).await?;
-    let this_build = crate::version::build(app);
+    let this_build = crate::version::installed_build(app);
     Ok(found.filter(|update| {
         if !is_newer_build(&update.raw_json, this_build) {
             info!(
@@ -788,13 +788,7 @@ fn verify_app(app: &Path, version: &str, build: u64, requirement: &str) -> std::
         )));
     }
     // Part of what the signature covers.
-    let read = |key: &str| -> std::io::Result<String> {
-        let plist = Command::new("/usr/libexec/PlistBuddy")
-            .args(["-c", &format!("Print :{key}")])
-            .arg(app.join("Contents/Info.plist"))
-            .output()?;
-        Ok(String::from_utf8_lossy(&plist.stdout).trim().to_string())
-    };
+    let read = |key: &str| crate::version::plist_value(app, key);
     let found = format!(
         "{} ({})",
         read("CFBundleShortVersionString")?,
@@ -826,6 +820,12 @@ async fn replace_and_restart(
         if may_restart(app, start) && auto_update_is_on(app) {
             break;
         }
+    }
+    // Someone may have put a newer one there meanwhile.
+    let installed = crate::version::installed_build(app);
+    if !is_newer_build(&update.raw_json, installed) {
+        info!("Parrot {installed:?} is already on the disk");
+        return Ok(());
     }
     update.install(bytes)?;
     // The new one is in place, so only a dictation can still hold it up.

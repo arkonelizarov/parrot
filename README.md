@@ -22,6 +22,8 @@ Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk,
 
 You see your words while you speak, and the last text stays on the clipboard. If the AI doesn't answer, Parrot pastes what you said and tells you why.
 
+**Dictionary** is for the names that dictation gets wrong: a colleague, a product, a service at work. Add one the way it's written, and Parrot writes it like that from the next dictation, even if it heard it in Russian letters. If it still gets one wrong, right-click the word in History and type the right one. A common word that sounds the same is replaced too.
+
 **History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it, or switch **Voice recordings** off to keep only the texts. Then, if the recognition fails, there is no recording to go back to. The last three texts are also in the menu bar.
 
 ## Private by design

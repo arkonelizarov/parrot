@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager, State};
 
+use crate::dictionary::DictionaryWord;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::settings_file::SettingsFile;
 
@@ -487,11 +488,9 @@ pub struct AppSettings {
     #[serde(default = "default_log_level")]
     pub log_level: LogLevel,
     #[serde(default)]
-    pub custom_words: Vec<String>,
+    pub dictionary: Vec<DictionaryWord>,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,
-    #[serde(default = "default_word_correction_threshold")]
-    pub word_correction_threshold: f64,
     #[serde(default = "default_history_limit")]
     pub history_limit: usize,
     #[serde(default = "default_recording_retention_period")]
@@ -701,10 +700,6 @@ fn default_debug_mode() -> bool {
 
 fn default_log_level() -> LogLevel {
     LogLevel::Debug
-}
-
-fn default_word_correction_threshold() -> f64 {
-    0.18
 }
 
 fn default_paste_delay_ms() -> u64 {
@@ -1075,9 +1070,8 @@ pub fn get_default_settings() -> AppSettings {
         overlay_position: default_overlay_position(),
         debug_mode: false,
         log_level: default_log_level(),
-        custom_words: Vec::new(),
+        dictionary: Vec::new(),
         model_unload_timeout: ModelUnloadTimeout::default(),
-        word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
         recording_retention_period: default_recording_retention_period(),
         keep_recordings: default_keep_recordings(),
@@ -1857,14 +1851,18 @@ mod tests {
         let map = stored.as_object_mut().unwrap();
         map.insert("paste_delay_ms".into(), serde_json::json!("sixty"));
         map.insert("sound_theme".into(), serde_json::json!(42));
-        map.insert("custom_words".into(), serde_json::json!(["handy"]));
+        map.insert(
+            "dictionary".into(),
+            serde_json::json!([{ "word": "Handy", "heard": ["хэнди"] }]),
+        );
 
         assert!(serde_json::from_value::<AppSettings>(stored.clone()).is_err());
 
         let salvaged = salvage_settings(&stored);
         assert_eq!(salvaged.paste_delay_ms, default_paste_delay_ms());
         assert_eq!(salvaged.sound_theme, default_sound_theme());
-        assert_eq!(salvaged.custom_words, vec!["handy".to_string()]);
+        assert_eq!(salvaged.dictionary[0].word, "Handy");
+        assert_eq!(salvaged.dictionary[0].heard, ["хэнди"]);
     }
 
     #[cfg(target_os = "linux")]

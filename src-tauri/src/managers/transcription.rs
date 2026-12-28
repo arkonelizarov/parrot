@@ -1,9 +1,10 @@
 use crate::audio_toolkit::chunking;
 use crate::audio_toolkit::{
-    apply_custom_words, detect_output_language, normalize_transcription_output,
-    remove_filler_words, OutputLanguageEvidence,
+    detect_output_language, normalize_transcription_output, remove_filler_words,
+    OutputLanguageEvidence,
 };
 use crate::chinese_script::{chinese_variety_for_text, convert_chinese_script};
+use crate::dictionary::{self, DictionaryWord};
 use crate::engine_supervisor::{
     CancelMark, DeviceInfo, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, LoadedInfo,
     Unloading,
@@ -1235,13 +1236,6 @@ impl TranscriptionManager {
                     self.forget_model_if_engine_dropped(active_model, &e.to_string());
                 }
             })
-            .map(|mut transcript| {
-                if echoes_vocabulary(&transcript.text, &run_options.vocabulary) {
-                    info!("The model returned the custom words, not speech; dropping them");
-                    transcript.text.clear();
-                }
-                transcript
-            })
     }
 }
 
@@ -1280,14 +1274,7 @@ fn finish_text(outcome: RunOutcome, settings: &AppSettings) -> String {
     } = outcome;
     let output_language = setup.output_language(settings, model_detected_language);
     debug!("Output language evidence: {:?}", output_language);
-    // Skip fuzzy correction if the model already got the custom words.
-    post_process_transcription_text(
-        text,
-        settings,
-        setup.custom_words_prompted(),
-        &output_language,
-        &setup.languages,
-    )
+    post_process_transcription_text(text, settings, &output_language, &setup.languages)
 }
 
 /// How every run of one transcription (each chunk, or a whole clip) is
@@ -1302,11 +1289,6 @@ struct RunSetup {
 }
 
 impl RunSetup {
-    /// Custom words went to the model as vocabulary; skip fuzzy correction.
-    fn custom_words_prompted(&self) -> bool {
-        !self.run_options.vocabulary.is_empty()
-    }
-
     /// The language the runs were in. When the model decided, the language
     /// it reported (if any).
     fn spoken_language(&self, model_detected_language: Option<&str>) -> LanguageDecision {
@@ -1390,7 +1372,7 @@ fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecisi
         task: run_plan.task,
         language: run_plan.language,
         target_language: run_plan.target_language,
-        vocabulary: vocabulary_for_model(info.supports_vocabulary, &settings.custom_words),
+        vocabulary: vocabulary_for_model(info.supports_vocabulary, &settings.dictionary),
         ..Default::default()
     };
 
@@ -1623,43 +1605,14 @@ fn with_model_detected_language(
     }
 }
 
-/// Custom words for transcribe-cpp's `vocabulary` slot, in priority order.
-/// Empty for models without Feature::Vocabulary, which would warn on every run
-/// and rely on fuzzy correction instead.
-fn vocabulary_for_model(supports_vocabulary: bool, custom_words: &[String]) -> Vec<String> {
+/// The dictionary for the engine, which makes a model that can take one more
+/// ready to hear its words. Empty for the others, which would warn on every run.
+fn vocabulary_for_model(supports_vocabulary: bool, dictionary: &[DictionaryWord]) -> Vec<String> {
     if supports_vocabulary {
-        custom_words.to_vec()
+        dictionary.iter().map(|entry| entry.word.clone()).collect()
     } else {
         Vec::new()
     }
-}
-
-/// Whether `text` is the custom words read back instead of a transcript. A
-/// model that takes them as a prompt can answer audio with no speech in it by
-/// repeating the list, or the end of it, in order.
-fn echoes_vocabulary(text: &str, vocabulary: &[String]) -> bool {
-    let words = |s: &str| -> Vec<String> {
-        s.split(|c: char| !c.is_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect()
-    };
-    let said = words(text);
-    // Walk the text once, finding the custom words in the order of the list.
-    let (mut at, mut found, mut covered) = (0, 0, 0);
-    for term in vocabulary.iter().map(|term| words(term)) {
-        if term.is_empty() {
-            continue;
-        }
-        if let Some(offset) = said[at..].windows(term.len()).position(|w| w == term) {
-            at += offset + term.len();
-            found += 1;
-            covered += term.len();
-        }
-    }
-    // A sentence that uses a few custom words is speech. Three or more of
-    // them in list order, with next to nothing else, is the list.
-    found >= 3 && covered * 4 >= said.len() * 3
 }
 
 struct TranscribeCppRunPlan {
@@ -1701,7 +1654,6 @@ fn transcribe_cpp_run_plan(
 fn post_process_transcription_text(
     raw: String,
     settings: &AppSettings,
-    custom_words_already_prompted: bool,
     output_language: &OutputLanguageEvidence,
     supported_languages: &[String],
 ) -> String {
@@ -1725,7 +1677,7 @@ fn post_process_transcription_text(
             other => other.clone(),
         };
 
-        // Convert the script before custom words so they match in the script
+        // Convert the script before the dictionary so they match in the script
         // the user writes in. Decided from the text, since mixed Mandarin/English
         // is often detected as English; Japanese is never rewritten.
         let raw = match chinese_variety_for_text(&raw, &output_language) {
@@ -1733,15 +1685,7 @@ fn post_process_transcription_text(
             None => raw,
         };
 
-        let corrected = if !settings.custom_words.is_empty() && !custom_words_already_prompted {
-            apply_custom_words(
-                &raw,
-                &settings.custom_words,
-                settings.word_correction_threshold,
-            )
-        } else {
-            raw
-        };
+        let corrected = dictionary::apply(&raw, &settings.dictionary);
 
         let without_fillers = remove_filler_words(
             &corrected,
@@ -2126,7 +2070,6 @@ mod tests {
             let result = post_process_transcription_text(
                 "学校に行きます".to_string(),
                 &settings,
-                false,
                 &evidence,
                 &languages(&["zh", "ja", "en"]),
             );
@@ -2146,7 +2089,6 @@ mod tests {
         let result = post_process_transcription_text(
             "欸我跟你说，我今天早上本来想要去咖啡厅工作，结果一打开电脑就发现，Oh my god, I forgot to charge my laptop last night.".to_string(),
             &settings,
-            false,
             &OutputLanguageEvidence::ModelDetected("en".to_string()),
             &languages(&["zh", "en", "ja"]),
         );
@@ -2183,7 +2125,6 @@ mod tests {
         let result = post_process_transcription_text(
             "我們今天下午一起去學校圖書館看書，然後再去吃晚飯。".to_string(),
             &settings,
-            false,
             &OutputLanguageEvidence::Unknown,
             &languages(&["zh", "en", "ja"]),
         );
@@ -2205,7 +2146,6 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro".to_string(),
             &settings,
-            false,
             &evidence,
             &supported,
         );
@@ -2257,7 +2197,6 @@ mod tests {
         let result = post_process_transcription_text(
             "um uhm ok".to_string(),
             &settings,
-            false,
             &evidence,
             &languages(&["en", "pt"]),
         );
@@ -2277,7 +2216,6 @@ mod tests {
             "um so the weather forecast said it would probably rain throughout the whole weekend"
                 .to_string(),
             &settings,
-            false,
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2298,7 +2236,6 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro na rua ontem de manhã quando fui ao mercado".to_string(),
             &settings,
-            false,
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2385,7 +2322,6 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro".to_string(),
             &settings,
-            false,
             &evidence,
             &supported,
         );
@@ -2460,73 +2396,22 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_correction_is_skipped_exactly_when_vocabulary_was_sent() {
+    fn the_dictionary_corrects_the_text_before_it_is_typed() {
         let settings = AppSettings {
-            selected_language: "en".to_string(),
-            custom_words: vec!["Handy".to_string()],
+            dictionary: vec![DictionaryWord {
+                word: "Voyk".to_string(),
+                heard: Vec::new(),
+            }],
             ..Default::default()
         };
-        let evidence = OutputLanguageEvidence::UserSelected("en".to_string());
-        let supported = languages(&["en"]);
-
-        // The model was already prompted with the term: leave its output alone.
-        let prompted = post_process_transcription_text(
-            "i use handy every day".to_string(),
+        let text = post_process_transcription_text(
+            "Открой войка".to_string(),
             &settings,
-            true,
-            &evidence,
-            &supported,
+            &OutputLanguageEvidence::UserSelected("ru".to_string()),
+            &languages(&["ru", "en"]),
         );
-        assert_eq!(prompted, "i use handy every day");
-
-        // No vocabulary sent: the fuzzy post-correction fixes the casing.
-        let corrected = post_process_transcription_text(
-            "i use handy every day".to_string(),
-            &settings,
-            false,
-            &evidence,
-            &supported,
-        );
-        assert_eq!(corrected, "i use Handy every day");
-    }
-
-    #[test]
-    fn custom_words_read_back_are_not_a_transcript() {
-        let words = [
-            "Handy",
-            "Qwen",
-            "VRAM",
-            "Claude",
-            "Opus",
-            "Codex",
-            "GPT-6.1 Sol",
-        ]
-        .map(String::from);
-
-        // The shapes Qwen3-ASR returned for recordings of room noise (#2498).
-        for echo in [
-            "Handy Qwen VRAM Claude Opus Codex GPT-6.1 Sol.",
-            "手 Handy Qwen VRAM Claude Opus Codex GPT-6.1 Sol.",
-            // Only the end of the list, as with a long one.
-            "Claude Opus Codex GPT-6.1 Sol",
-            // With a word of its own in front.
-            "Ich bin ein Handy Qwen VRAM Claude Opus Codex GPT-6.1 Sol",
-        ] {
-            assert!(echoes_vocabulary(echo, &words), "{echo}");
-        }
-
-        for speech in [
-            "",
-            "Okay.",
-            "I asked Claude to compare Opus and Codex on my Handy fork.",
-            // Too few of them to tell from someone saying them.
-            "Claude Opus",
-            "GPT-6.1 Sol",
-            // Not the order of the list.
-            "Codex, Opus, Claude",
-        ] {
-            assert!(!echoes_vocabulary(speech, &words), "{speech}");
-        }
-        assert!(!echoes_vocabulary("Handy Qwen VRAM", &[]));
+        assert_eq!(text, "Открой Voyk");
+        assert_eq!(vocabulary_for_model(true, &settings.dictionary), ["Voyk"]);
+        assert!(vocabulary_for_model(false, &settings.dictionary).is_empty());
     }
 }
