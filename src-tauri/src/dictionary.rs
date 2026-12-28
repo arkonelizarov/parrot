@@ -124,8 +124,13 @@ pub fn apply(text: &str, words: &[DictionaryWord]) -> String {
             at += 1;
             continue;
         }
-        result.push_str(&text[written..tokens[at].start]);
-        result.push_str(&this.written);
+        let start = tokens[at].start;
+        result.push_str(&text[written..start]);
+        if text[start..].starts_with(char::is_uppercase) && begins_sentence(&text[..start]) {
+            result.push_str(&with_capital(&this.written));
+        } else {
+            result.push_str(&this.written);
+        }
         at += this.tokens;
         written = tokens[at - 1].end;
         // "C++" is there already: don't write its "++" twice.
@@ -133,6 +138,31 @@ pub fn apply(text: &str, words: &[DictionaryWord]) -> String {
     }
     result.push_str(&text[written..]);
     result
+}
+
+/// Whether what follows `before` begins a sentence.
+fn begins_sentence(before: &str) -> bool {
+    let quote = |c: char| "\"'“”„‘’«»()[]".contains(c);
+    let before = before.trim_end_matches(quote);
+    let ended = before.trim_end();
+    ended.is_empty()
+        || before[ended.len()..].contains('\n')
+        || (ended.len() < before.len()
+            && ended
+                .trim_end_matches(quote)
+                .ends_with(['.', '!', '?', '…']))
+}
+
+/// `written` for the beginning of a sentence. A capital anywhere in it, or a
+/// sign or a number first, is how the user wants it: "iPhone", ".NET".
+fn with_capital(written: &str) -> String {
+    let mut rest = written.chars();
+    match rest.next() {
+        Some(first) if first.is_lowercase() && !written.contains(char::is_uppercase) => {
+            first.to_uppercase().chain(rest).collect()
+        }
+        _ => written.to_string(),
+    }
 }
 
 struct Token {
@@ -774,6 +804,55 @@ mod tests {
             ("в эр энд ди", "в R&D"),
             ("на си плюс плюс", "на C++"),
             ("C, C++ и R&D", "C, C++ и R&D"),
+        ] {
+            assert_eq!(apply(heard, &words), written, "{heard}");
+        }
+    }
+
+    #[test]
+    fn a_sentence_keeps_its_capital() {
+        let words = [
+            word("as soon as possible", &["asap", "Эйсап"]),
+            word("как можно скорее", &["кмс"]),
+            word("npm", &["Эн пи эм"]),
+            word("кафка", &[]),
+            word("iPhone", &["айфон"]),
+            word("C++", &["си плюс плюс"]),
+            word(".NET", &["дотнет"]),
+            word("1c", &["один эс"]),
+        ];
+        for (heard, written) in [
+            (
+                "As soon as possible, call me",
+                "As soon as possible, call me",
+            ),
+            ("Asap, please", "As soon as possible, please"),
+            ("Кмс позвони", "Как можно скорее позвони"),
+            (
+                "Да. Эйсап! Кмс? ASAP",
+                "Да. As soon as possible! Как можно скорее? As soon as possible",
+            ),
+            ("Ну… Npm", "Ну… Npm"),
+            ("Да\nЭн пи эм упал", "Да\nNpm упал"),
+            ("Кафку подними", "Кафку подними"),
+            (
+                "«Кмс», (Кмс) и «Да.» Кмс",
+                "«Как можно скорее», (как можно скорее) и «Да.» Как можно скорее",
+            ),
+            // Not at the beginning, or not heard with a capital.
+            (
+                "Do it ASAP, call Npm",
+                "Do it as soon as possible, call npm",
+            ),
+            ("Да, Кмс", "Да, как можно скорее"),
+            ("asap. кмс", "as soon as possible. как можно скорее"),
+            // Written on purpose.
+            ("Айфон упал. Айфон", "iPhone упал. iPhone"),
+            ("Си плюс плюс", "C++"),
+            ("Дотнет", ".NET"),
+            ("Один эс", "1c"),
+            // Addresses.
+            ("Npm.io и Https://npm.io", "Npm.io и Https://npm.io"),
         ] {
             assert_eq!(apply(heard, &words), written, "{heard}");
         }
