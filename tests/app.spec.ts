@@ -177,6 +177,12 @@ test("turns Claude access on and says how to connect Claude", async ({
   await access.click();
   await expect(access).toHaveAttribute("aria-pressed", "true");
   await expect(next).toBeVisible();
+  // The tip would cover it, so it's gone until the pointer comes back.
+  const tip = access.locator("span");
+  await expect(tip).toBeHidden();
+  await page.mouse.move(5, 300);
+  await access.hover();
+  await expect(tip).toBeVisible();
 
   await save(true, false);
   await page.getByRole("button", { name: "Show How" }).click();

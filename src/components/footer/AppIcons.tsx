@@ -31,16 +31,24 @@ const IconButton: React.FC<{
   /** Leave out for a button that isn't a switch. */
   on?: boolean;
   disabled?: boolean;
+  /** Whether the tip goes with a click, until the pointer comes back. */
+  hushes?: boolean;
   children: React.ReactNode;
-}> = ({ name, tip, onClick, on, disabled, children }) => {
+}> = ({ name, tip, onClick, on, disabled, hushes, children }) => {
   const tipId = useId();
+  const [isHushed, setHushed] = useState(false);
   return (
     <button
       type="button"
       aria-label={name}
       aria-pressed={on}
       aria-describedby={tipId}
-      onClick={onClick}
+      onClick={() => {
+        if (hushes) setHushed(true);
+        onClick();
+      }}
+      onPointerEnter={() => setHushed(false)}
+      onBlur={() => setHushed(false)}
       disabled={disabled}
       className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
         on ? "text-logo-primary" : "text-ink-2 hover:text-text"
@@ -50,7 +58,9 @@ const IconButton: React.FC<{
       <span
         id={tipId}
         aria-hidden="true"
-        className="pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden w-max max-w-[260px] text-start rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md group-hover:block group-focus-visible:block"
+        className={`pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden w-max max-w-[260px] text-start rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md ${
+          isHushed ? "" : "group-hover:block group-focus-visible:block"
+        }`}
       >
         {tip}
       </span>
@@ -93,6 +103,8 @@ export const AppIcons: React.FC = () => {
           name={t("app.claudeAccess")}
           tip={t(claude ? "app.claudeAccessOn" : "app.claudeAccessOff")}
           on={claude}
+          // The strip that comes with it is right where the tip would be.
+          hushes
           disabled={isUpdating("claude_access")}
           onClick={() => void changeClaude()}
         >
