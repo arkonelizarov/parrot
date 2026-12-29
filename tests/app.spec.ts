@@ -94,6 +94,7 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
       get_available_models: [],
       get_available_microphones: [],
       get_active_notices: [],
+      count_popular_names: 0,
       get_update_status: { version: null, stage: "idle" },
       permissions: true,
       is_just_renamed: false,
@@ -316,6 +317,36 @@ const answer = (page: Page, command: string, answer: unknown) =>
     },
     [command, answer],
   );
+
+test("downloads the popular names only when asked, and removes them", async ({
+  page,
+}) => {
+  await open(page, {
+    get_dictionary: DICTIONARY,
+    download_popular_names: { refused: "offline" },
+  });
+  await page.getByText("Dictionary", { exact: true }).click();
+  const download = page.getByRole("button", { name: "Download", exact: true });
+  await expect(download).toBeVisible();
+  expect(await calls(page, "download_popular_names")).toBe(0);
+
+  await download.click();
+  await expect(page.getByText(/^Couldn't download the list/)).toBeVisible();
+  await answer(page, "download_popular_names", { refused: "wrong" });
+  await download.click();
+  await expect(page.getByText(/^The list on GitHub is damaged/)).toBeVisible();
+
+  await answer(page, "download_popular_names", 176);
+  await download.click();
+  await expect(page.getByText(/^176 names spelled right/)).toBeVisible();
+  await expect(download).toBeHidden();
+  // The user's own words are still there, and only they are in the list below.
+  await expect(page.getByRole("listitem")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Remove popular names" }).click();
+  await expect(download).toBeVisible();
+  expect(await calls(page, "remove_popular_names")).toBe(1);
+});
 
 test("adds a word to the dictionary", async ({ page }) => {
   const added = [{ word: "Orvaigen", heard: [] }, ...DICTIONARY];

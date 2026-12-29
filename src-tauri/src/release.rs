@@ -265,7 +265,7 @@ fn client(limit: Duration) -> io::Result<Client> {
 }
 
 /// Gives up as soon as there is more than `limit`.
-async fn fetch(client: &Client, url: Url, limit: usize) -> io::Result<Vec<u8>> {
+pub async fn fetch(client: &Client, url: Url, limit: usize) -> io::Result<Vec<u8>> {
     let response = client.get(url).send().await.map_err(Error::other)?;
     let mut response = response.error_for_status().map_err(Error::other)?;
     let mut bytes = Vec::new();
@@ -280,11 +280,16 @@ async fn fetch(client: &Client, url: Url, limit: usize) -> io::Result<Vec<u8>> {
 
 /// The signature and the key are as Tauri writes them: the text of a minisign file, in
 /// Base64.
-fn check_signature(archive: &[u8], signature: &str, key: &str) -> io::Result<()> {
-    let wrong = |_| Error::other("the update isn't signed with Parrot's key");
+fn check_signature(signed: &[u8], signature: &str, key: &str) -> io::Result<()> {
+    let wrong = |_| Error::other("it isn't signed with Parrot's key");
     let key = minisign_verify::PublicKey::decode(&from_base64(key)?).map_err(wrong)?;
     let signature = minisign_verify::Signature::decode(&from_base64(signature)?).map_err(wrong)?;
-    key.verify(archive, &signature, false).map_err(wrong)
+    key.verify(signed, &signature, false).map_err(wrong)
+}
+
+/// Whether Parrot's own key has signed it.
+pub fn check_our_signature(signed: &[u8], signature: &str) -> io::Result<()> {
+    check_signature(signed, signature, &source().key)
 }
 
 fn from_base64(text: &str) -> io::Result<String> {

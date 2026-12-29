@@ -24,6 +24,8 @@ You see your words while you speak, and the last text stays on the clipboard. If
 
 **Dictionary** is for the names that dictation gets wrong: a colleague, a product, a service at work. Add one the way it's written, and Parrot writes it like that from the next dictation, even if it heard it in Russian letters. If it still gets one wrong, right-click the word in History and type the right one. A common word that sounds the same is replaced too.
 
+For well-known names such as GitHub, Slack and iPhone, click **Download** next to **Popular names** there. Parrot then gets [a list](popular/names.json) from GitHub, only with that click and without telling anything about you or your words. Only exactly what is in the list is replaced, your own words come first, and one click removes it.
+
 **Claude access** lets Claude on your Mac find what you said yesterday and add a word to your dictionary. It is off until you turn it on.
 
 **History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it, or switch **Voice recordings** off to keep only the texts. Then, if the recognition fails, there is no recording to go back to. The last three texts are also in the menu bar.
@@ -61,7 +63,7 @@ What Claude reads goes to the AI service it uses. It gets the time and the text 
 
 ## Update
 
-Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and nobody has touched its window for five minutes. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot contacts GitHub only if you ask Claude to update it. Your settings, history and permissions stay.
+Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and nobody has touched its window for five minutes. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot contacts GitHub only if you ask Claude to update it or download the popular names. Your settings, history and permissions stay.
 
 Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key. If Login Items in System Settings still lists Say, remove it there.
 

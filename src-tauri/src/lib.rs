@@ -30,7 +30,8 @@ mod menu_window;
 mod notices;
 mod overlay;
 mod paste_tx;
-pub mod portable;
+pub mod popular_names;
+mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
 mod private_files;
@@ -515,6 +516,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     utils::create_recording_overlay(app_handle);
     settings::report_problems(app_handle);
     dictionary_file::report_problems(app_handle);
+    popular_names::open(app_handle);
     history_manager.watch();
     if updates::runs_from_a_disk_image() {
         notices::raise(
@@ -875,6 +877,9 @@ pub fn run(mut cli_args: CliArgs) {
             dictionary_file::add_word,
             dictionary_file::change_word,
             dictionary_file::remove_word,
+            popular_names::count_popular_names,
+            popular_names::download_popular_names,
+            popular_names::remove_popular_names,
             shortcut::suspend_all_bindings,
             shortcut::resume_all_bindings,
             shortcut::change_mute_while_recording_setting,

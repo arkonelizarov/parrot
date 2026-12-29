@@ -4,7 +4,7 @@ use crate::audio_toolkit::{
     OutputLanguageEvidence,
 };
 use crate::chinese_script::{chinese_variety_for_text, convert_chinese_script};
-use crate::dictionary::{self, DictionaryWord};
+use crate::dictionary::{self, DictionaryWord, ExactNames};
 use crate::dictionary_file;
 use crate::engine_supervisor::{
     CancelMark, DeviceInfo, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, LoadedInfo,
@@ -18,6 +18,7 @@ use crate::managers::audio::{create_smoothed_detector, AudioRecordingManager};
 use crate::managers::model::ModelManager;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 use crate::overlay;
+use crate::popular_names;
 use crate::settings::{
     get_settings, AppSettings, ChineseScript, ModelUnloadTimeout, OverlayStyle,
     TranscribeAcceleratorSetting,
@@ -1039,6 +1040,7 @@ impl TranscriptionManager {
             outcome,
             &settings,
             &dictionary_file::words(&self.app_handle),
+            &popular_names::names(&self.app_handle),
         );
 
         let translation_note = if settings.translate_to_english {
@@ -1280,6 +1282,7 @@ fn finish_text(
     outcome: RunOutcome,
     settings: &AppSettings,
     dictionary: &[DictionaryWord],
+    names: &ExactNames,
 ) -> String {
     let RunOutcome {
         setup,
@@ -1292,6 +1295,7 @@ fn finish_text(
         text,
         settings,
         dictionary,
+        names,
         &output_language,
         &setup.languages,
     )
@@ -1680,6 +1684,7 @@ fn post_process_transcription_text(
     raw: String,
     settings: &AppSettings,
     dictionary: &[DictionaryWord],
+    names: &ExactNames,
     output_language: &OutputLanguageEvidence,
     supported_languages: &[String],
 ) -> String {
@@ -1711,7 +1716,7 @@ fn post_process_transcription_text(
             None => raw,
         };
 
-        let corrected = dictionary::apply(&raw, dictionary);
+        let corrected = dictionary::apply(&raw, dictionary, names);
 
         let without_fillers = remove_filler_words(
             &corrected,
@@ -2097,6 +2102,7 @@ mod tests {
                 "学校に行きます".to_string(),
                 &settings,
                 &[],
+                &ExactNames::default(),
                 &evidence,
                 &languages(&["zh", "ja", "en"]),
             );
@@ -2117,6 +2123,7 @@ mod tests {
             "欸我跟你说，我今天早上本来想要去咖啡厅工作，结果一打开电脑就发现，Oh my god, I forgot to charge my laptop last night.".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &OutputLanguageEvidence::ModelDetected("en".to_string()),
             &languages(&["zh", "en", "ja"]),
         );
@@ -2154,6 +2161,7 @@ mod tests {
             "我們今天下午一起去學校圖書館看書，然後再去吃晚飯。".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &OutputLanguageEvidence::Unknown,
             &languages(&["zh", "en", "ja"]),
         );
@@ -2176,6 +2184,7 @@ mod tests {
             "eu vi um carro".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &evidence,
             &supported,
         );
@@ -2228,6 +2237,7 @@ mod tests {
             "um uhm ok".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &evidence,
             &languages(&["en", "pt"]),
         );
@@ -2248,6 +2258,7 @@ mod tests {
                 .to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2269,6 +2280,7 @@ mod tests {
             "eu vi um carro na rua ontem de manhã quando fui ao mercado".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2356,6 +2368,7 @@ mod tests {
             "eu vi um carro".to_string(),
             &settings,
             &[],
+            &ExactNames::default(),
             &evidence,
             &supported,
         );
@@ -2439,6 +2452,7 @@ mod tests {
             "Открой войка".to_string(),
             &AppSettings::default(),
             &words,
+            &ExactNames::default(),
             &OutputLanguageEvidence::UserSelected("ru".to_string()),
             &languages(&["ru", "en"]),
         );

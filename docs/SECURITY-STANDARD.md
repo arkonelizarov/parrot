@@ -94,6 +94,13 @@ Claude access is an ordinary setting in `settings_store.json`. A program that ca
 
 - 3.23. On top of the common checks, the archive of an update is signed with a Tauri key. The private half is only in the Keychain.
 
+### Popular names
+
+- 3.30. The list is downloaded only with a click in the window, from one address that is built in, without being sent on to another. Nothing about the person or their words is in the request, and Claude can't ask for it.
+- 3.31. The list is signed with the key of the updates and says what it is for. The signature is checked before the list is read. A list with a lower number than the one before is refused.
+- 3.32. The list has limits on its size, names and characters. One wrong line, and all of it is refused and the list from before stays.
+- 3.33. Only exactly what is in the list is replaced, and the person's own words come first. The list is kept apart from them, one click removes it, and Claude doesn't get it.
+
 ## 4. macOS permissions
 
 - 4.1. Microphone: to hear speech.
@@ -105,12 +112,13 @@ Claude access is an ordinary setting in `settings_store.json`. A program that ca
 - 5.2. The voice recordings, in Parrot's folder, unless Voice recordings is off.
 - 5.3. The AI key, in the Keychain.
 - 5.4. The speech models.
+- 5.5. The popular names, if the person downloaded them.
 
 ## 6. Network connections beyond the common ones
 
 - 6.1. Hugging Face and a mirror of the models: the speech model.
 - 6.2. The AI service the person chose: only for the two AI shortcuts and to check the key.
-- 6.3. With Auto-update off, GitHub only when the person asks Claude to check for an update or to install one.
+- 6.3. With Auto-update off, GitHub only when the person asks Claude to check for an update or to install one, or clicks to download the popular names.
 
 ## 7. What this does not protect from
 
