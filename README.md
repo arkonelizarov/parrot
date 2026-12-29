@@ -61,7 +61,7 @@ Claude on your Mac can find what you dictated, read your dictionary and add word
 
 What Claude reads goes to the AI service it uses. It gets the time and the text of the dictations it looks for and the words in your dictionary, but no recordings, and it can't delete anything. Claude can make a mistake or follow a text on some web page, so let it keep asking you before it changes the dictionary or updates Parrot. While Claude access is on, other programs on your Mac can use it in the same way; turn it off when you don't need it.
 
-After an update, reconnect Parrot to use the new version: type `/mcp` in Claude Code, choose **parrot**, then **Reconnect**, or quit and reopen the Claude app. A new chat isn't enough. To disconnect it for good, run `claude mcp remove parrot`.
+After an update, reconnect Parrot to use the new version: type `/mcp` in Claude Code, choose **parrot**, then **Reconnect**, or quit and reopen the Claude app. A new chat isn't enough. To disconnect it for good, run `claude mcp remove --scope user parrot`.
 
 ## Update
 
@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/arkonelizarov/parrot/main/scripts/u
 
 ## Remove
 
-Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, quit Parrot and move it to the Trash. If you connected Claude, run `claude mcp remove parrot`. To remove what it kept as well, delete these folders:
+Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, quit Parrot and move it to the Trash. If you connected Claude, run `claude mcp remove --scope user parrot`. To remove what it kept as well, delete these folders:
 
 - `~/Library/Application Support/co.superdone.parrot`: your settings, texts and recordings
 - `~/.cache/huggingface/hub/models--handy-computer--…`: the speech models

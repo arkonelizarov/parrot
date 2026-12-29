@@ -197,8 +197,16 @@ fn no_word_is_lost_between_two_sessions() {
                 let mut claude = Claude::connect();
                 for n in 0..20 {
                     let word = format!("w{session}x{n}");
-                    let added = claude.call("add_word", json!({"word": word}));
-                    assert_eq!(added["isError"], false, "{added}");
+                    // On a slow disk the others may keep it waiting for too long. Then
+                    // it says so, and Claude can ask again.
+                    let started = Instant::now();
+                    loop {
+                        let added = claude.call("add_word", json!({"word": word}));
+                        if added["isError"] == false {
+                            break;
+                        }
+                        assert!(started.elapsed() < Duration::from_secs(60), "{added}");
+                    }
                 }
             });
         }

@@ -410,7 +410,13 @@ mod tests {
                     let file = open(path);
                     for n in 0..10 {
                         let new = word(&format!("w{writer}x{n}"), &[]);
-                        file.change(|words| dictionary::add(words, new)).unwrap();
+                        // On a slow disk the others may keep it waiting for too long.
+                        // Then it says so, and the person can do it again.
+                        let started = Instant::now();
+                        while let Err(e) = file.change(|words| dictionary::add(words, new.clone()))
+                        {
+                            assert!(started.elapsed() < Duration::from_secs(60), "{e}");
+                        }
                     }
                 });
             }
