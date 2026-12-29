@@ -6,6 +6,7 @@ import { commands } from "@/bindings";
 import { DictationView } from "@/components/dictation/DictationView";
 import { DictionaryView } from "@/components/dictionary/DictionaryView";
 import { AppIcons } from "@/components/footer/AppIcons";
+import { ConnectClaude } from "@/components/footer/ConnectClaude";
 import { HistoryStats } from "@/components/footer/HistoryStats";
 import NoticeChip from "@/components/footer/NoticeChip";
 import { UpdateButton } from "@/components/footer/UpdateButton";
@@ -94,6 +95,7 @@ const MainWindow: React.FC = () => {
         {view === "dictionary" && <DictionaryView />}
         {view === "history" && <HistoryView />}
       </main>
+      <ConnectClaude />
       <footer className="flex h-[38px] shrink-0 items-center justify-between px-[22px] text-xs text-ink-2">
         <HistoryStats />
         <div className="flex items-center gap-3">

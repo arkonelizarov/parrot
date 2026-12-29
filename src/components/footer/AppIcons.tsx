@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
+  Bot,
+  BotOff,
   CircleOff,
   CirclePlay,
   CloudCheck,
@@ -7,6 +9,7 @@ import {
   Power,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { platform } from "@tauri-apps/plugin-os";
 import { commands, type UpdateStage } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
 import { useUpdateStatus } from "@/hooks/useUpdateStatus";
@@ -28,33 +31,50 @@ const IconButton: React.FC<{
   /** Leave out for a button that isn't a switch. */
   on?: boolean;
   disabled?: boolean;
+  /** Whether the tip goes with a click, until the pointer comes back. */
+  hushes?: boolean;
   children: React.ReactNode;
-}> = ({ name, tip, onClick, on, disabled, children }) => (
-  <button
-    type="button"
-    aria-label={name}
-    aria-pressed={on}
-    onClick={onClick}
-    disabled={disabled}
-    className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
-      on ? "text-logo-primary" : "text-ink-2 hover:text-text"
-    }`}
-  >
-    {children}
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden whitespace-nowrap rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md group-hover:block group-focus-visible:block"
+}> = ({ name, tip, onClick, on, disabled, hushes, children }) => {
+  const tipId = useId();
+  const [isHushed, setHushed] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={name}
+      aria-pressed={on}
+      aria-describedby={tipId}
+      onClick={() => {
+        if (hushes) setHushed(true);
+        onClick();
+      }}
+      onPointerEnter={() => setHushed(false)}
+      onBlur={() => setHushed(false)}
+      disabled={disabled}
+      className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+        on ? "text-logo-primary" : "text-ink-2 hover:text-text"
+      }`}
     >
-      {tip}
-    </span>
-  </button>
-);
+      {children}
+      <span
+        id={tipId}
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden w-max max-w-[260px] text-start rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md ${
+          isHushed ? "" : "group-hover:block group-focus-visible:block"
+        }`}
+      >
+        {tip}
+      </span>
+    </button>
+  );
+};
 
-/** Auto-launch, Auto-update and Quit, the same in every Superdone app. */
+/** Claude access, Auto-launch, Auto-update and Quit, the same in every Superdone app. */
 export const AppIcons: React.FC = () => {
   const { t } = useTranslation();
-  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const { getSetting, updateSetting, isUpdating, refreshSettings } =
+    useSettings();
   const [version, setVersion] = useState("");
+  const claude = getSetting("claude_access") ?? false;
   const launch = getSetting("autostart_enabled") ?? false;
   const update = getSetting("auto_update") ?? false;
   const status = useUpdateStatus();
@@ -70,8 +90,27 @@ export const AppIcons: React.FC = () => {
       .catch((e) => console.warn("Failed to read the version:", e));
   }, []);
 
+  const changeClaude = async () => {
+    await updateSetting("claude_access", !claude);
+    // Turning it on also brings up how to connect Claude.
+    await refreshSettings();
+  };
+
   return (
     <div className="-me-[5px] flex items-center gap-[6px]">
+      {platform() === "macos" && (
+        <IconButton
+          name={t("app.claudeAccess")}
+          tip={t(claude ? "app.claudeAccessOn" : "app.claudeAccessOff")}
+          on={claude}
+          // The strip that comes with it is right where the tip would be.
+          hushes
+          disabled={isUpdating("claude_access")}
+          onClick={() => void changeClaude()}
+        >
+          {claude ? <Bot size={18} /> : <BotOff size={18} />}
+        </IconButton>
+      )}
       <IconButton
         name={t("app.autoLaunch")}
         tip={t(launch ? "app.autoLaunchOn" : "app.autoLaunchOff")}

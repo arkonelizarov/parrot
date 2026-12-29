@@ -17,9 +17,12 @@ private struct MenuState: Decodable, Equatable {
     var notices: [String] = []
     var update: String?
     var recent: [Recent] = []
+    var claudeAccess = false
+    /// Whether to say that Claude has to be connected.
+    var claudeToConnect = false
     var autoLaunch = false
-    /// Why a click on Auto-launch did nothing.
-    var launchNote: String?
+    /// Why the last click at the bottom did nothing.
+    var note: String?
     var autoUpdate = false
     /// Every text that doesn't depend on the state, by name.
     var strings: [String: String] = [:]
@@ -31,6 +34,8 @@ private struct MenuState: Decodable, Equatable {
     // What is under the pointer. Here and not in the view, whose @State needs a
     // compiler plugin that only comes with the full Xcode.
     @Published var hovered: FooterItem?
+    /// Clicked, so its tip is gone until the pointer comes back.
+    @Published var hushed: FooterItem?
     @Published var row: Int64?
     /// Returns whether it worked.
     var act: (String) -> Bool = { _ in false }
@@ -49,11 +54,13 @@ private struct MenuState: Decodable, Equatable {
     }
 }
 
-private enum FooterItem { case open, launch, update, quit }
+private enum FooterItem { case open, claude, launch, update, quit }
 
-/// Auto-launch, Auto-update and Quit are the same in every Superdone app.
+/// Claude access, Auto-launch, Auto-update and Quit are the same in every Superdone app.
 /// Drawn by Lucide, lucide.dev, ISC License (resources/Lucide-LICENSE.txt).
 private enum FooterIcon: String {
+    case claudeOn = #"<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>"#
+    case claudeOff = #"<path d="M13.67 8H18a2 2 0 0 1 2 2v4.33"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M22 22 2 2"/><path d="M8 8H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 1.414-.586"/><path d="M9 13v2"/><path d="M9.67 4H12v2.33"/>"#
     case launchOn = #"<path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/><circle cx="12" cy="12" r="10"/>"#
     case launchOff = #"<path d="m2 2 20 20"/><path d="M8.35 2.69A10 10 0 0 1 21.3 15.65"/><path d="M19.08 19.08A10 10 0 1 1 4.92 4.92"/>"#
     case updateOn = #"<path d="m17 15-5.5 5.5L9 18"/><path d="M5 17.743A7 7 0 1 1 15.71 10h1.79a4.5 4.5 0 0 1 1.5 8.742"/>"#
@@ -89,9 +96,10 @@ private struct MenuView: View {
             } else {
                 rows
             }
-            if let note = state.launchNote {
+            if let note = state.note {
                 Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if state.claudeToConnect { connectClaude }
             footer
         }
         .padding(14)
@@ -159,13 +167,32 @@ private struct MenuView: View {
         .padding(.horizontal, -8)
     }
 
+    /// What is left to do after turning on Claude access. The window grows for it.
+    private var connectClaude: some View {
+        HStack(spacing: 8) {
+            Text(model.text("connectClaude")).font(.callout)
+            Spacer(minLength: 0)
+            Button(model.text("showHow")) { _ = model.act("show-how") }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .accessibilityHint(model.text("showHowHint"))
+        }
+        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
+        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+    }
+
     private var footer: some View {
         HStack(spacing: 14) {
             button(.open, .open, name: model.text("settings")) { _ = model.act("open") }
                 .padding(.horizontal, -5)
-            Spacer().overlay(alignment: .trailing) { tip }
+            Spacer().overlay(alignment: .trailing) { if !isLongTip { tip } }
             // 16 points between the icons: each has 5 more on every side to click.
             HStack(spacing: 6) {
+                button(.claude, state.claudeAccess ? .claudeOn : .claudeOff, name: model.text("claudeAccess"), isOn: state.claudeAccess) {
+                    // The strip that comes with it would be under the tip.
+                    model.hushed = .claude
+                    _ = model.act("claude-access")
+                }
                 button(.launch, state.autoLaunch ? .launchOn : .launchOff, name: model.text("autoLaunch"), isOn: state.autoLaunch) {
                     _ = model.act("auto-launch")
                 }
@@ -175,6 +202,9 @@ private struct MenuView: View {
                 button(.quit, .quit, name: model.text("quit")) { _ = model.act("quit") }
             }
             .padding(.horizontal, -5)
+        }
+        .overlay(alignment: .top) {
+            if isLongTip { Color.clear.frame(height: 0).overlay(alignment: .bottomTrailing) { tip } }
         }
         // The space to click around the icons takes no room in the window.
         .padding(.vertical, -6.5)
@@ -188,17 +218,25 @@ private struct MenuView: View {
         .foregroundStyle(isOn ? Color.accentColor : .primary.opacity(model.hovered == item ? 1 : 0.68))
         .onHover { inside in
             if inside { model.hovered = item } else if model.hovered == item { model.hovered = nil }
+            if !inside, model.hushed == item { model.hushed = nil }
         }
         .accessibilityLabel(name)
-        .accessibilityValue(item == .launch || item == .update ? tipText(item) : "")
+        .accessibilityValue(item == .open || item == .quit ? "" : tipText(item))
     }
+
+    /// What fits in no two lines next to the icons goes above them.
+    private var isLongTip: Bool { model.hovered.map { tipText($0).count > 30 } ?? false }
 
     /// Shown at once, unlike the system tooltip, which waits. It uses the free space next to the icons, so it covers nothing.
     @ViewBuilder private var tip: some View {
-        if let item = model.hovered {
-            Text(tipText(item))
+        if let item = model.hovered, item != model.hushed {
+            let text = tipText(item)
+            let width: CGFloat? = text.count > 60 ? 220 : isLongTip ? nil : text.count > 16 ? 80 : nil
+            // The build number stays with its version.
+            Text(text.replacingOccurrences(of: " (", with: "\u{A0}("))
                 .font(.caption)
-                .fixedSize()
+                .fixedSize(horizontal: width == nil, vertical: true)
+                .frame(width: width, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
@@ -212,6 +250,7 @@ private struct MenuView: View {
     private func tipText(_ item: FooterItem) -> String {
         switch item {
         case .open: model.text("openTip")
+        case .claude: model.text(state.claudeAccess ? "claudeAccessOn" : "claudeAccessOff")
         case .launch: model.text(state.autoLaunch ? "autoLaunchOn" : "autoLaunchOff")
         case .update: model.text(state.autoUpdate ? "autoUpdateOn" : "autoUpdateOff")
         case .quit: model.text("quit")
@@ -271,8 +310,10 @@ private final class MenuPanel: NSPanel {
         if panel?.isVisible == true { close() } else { open() }
     }
 
+    var isOpen: Bool { panel?.isVisible == true }
+
     func highlight() {
-        if panel?.isVisible == true { button?.highlight(true) }
+        if isOpen { button?.highlight(true) }
     }
 
     private func open() {
@@ -281,6 +322,7 @@ private final class MenuPanel: NSPanel {
         self.panel = panel
         model.copied = nil
         model.hovered = nil
+        model.hushed = nil
         model.row = nil
         place(content?.fittingSize ?? .zero)
         panel.makeKeyAndOrderFront(nil)
@@ -400,7 +442,10 @@ public func parrotMenuShowState(_ json: UnsafePointer<CChar>) -> Bool {
     MainActor.assumeIsolated {
         let model = MenuWindow.shared.model
         guard model.state != state else { return }
-        if let note = state.launchNote, note != model.state.launchNote { AccessibilityNotification.Announcement(note).post() }
+        if let note = state.note, note != model.state.note { AccessibilityNotification.Announcement(note).post() }
+        if state.claudeToConnect, !model.state.claudeToConnect, MenuWindow.shared.isOpen {
+            AccessibilityNotification.Announcement(model.text("connectClaude")).post()
+        }
         model.state = state
     }
     return true

@@ -449,6 +449,12 @@ pub struct AppSettings {
     /// Install a new release without being asked. Off, Parrot only offers it.
     #[serde(default = "default_auto_update")]
     pub auto_update: bool,
+    /// Whether Claude may use Parrot, see `claude_access.rs`.
+    #[serde(default)]
+    pub claude_access: bool,
+    /// Whether the window still says that Claude has to be connected.
+    #[serde(default)]
+    pub claude_to_connect: bool,
     #[serde(default = "default_show_whats_new_on_update")]
     pub show_whats_new_on_update: bool,
     /// The app version whose What's New the user has already seen. Fresh installs
@@ -1057,6 +1063,8 @@ pub fn get_default_settings() -> AppSettings {
         autostart_in_disk_image: None,
         update_checks_enabled: default_update_checks_enabled(),
         auto_update: default_auto_update(),
+        claude_access: false,
+        claude_to_connect: false,
         show_whats_new_on_update: default_show_whats_new_on_update(),
         whats_new_last_seen_version: default_whats_new_last_seen_version(),
         selected_model: "".to_string(),
@@ -1205,6 +1213,11 @@ pub fn report_problems(app: &AppHandle) {
     }
 }
 
+/// Whether the file has the settings that hold now.
+pub fn are_saved(app: &AppHandle) -> bool {
+    file(app).is_saved()
+}
+
 /// Whether this start found the settings damaged.
 pub fn were_reset(app: &AppHandle) -> bool {
     file(app).was_set_aside()
@@ -1212,7 +1225,12 @@ pub fn were_reset(app: &AppHandle) -> bool {
 
 /// What the user may have turned off, and what must not come back on by itself when
 /// nobody knows.
-const OFF_IF_UNKNOWN: [&str; 3] = ["auto_update", "keep_recordings", "autostart_enabled"];
+const OFF_IF_UNKNOWN: [&str; 4] = [
+    "auto_update",
+    "keep_recordings",
+    "autostart_enabled",
+    "claude_access",
+];
 
 /// For when what the user had set up can't be read. Setup was done before, and
 /// finishing it again would turn Auto-launch on.

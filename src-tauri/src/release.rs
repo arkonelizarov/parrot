@@ -28,13 +28,17 @@ const MAX_FEED: usize = 1024 * 1024;
 const REQUIREMENT: &str = "=identifier \"co.superdone.parrot\" and anchor apple generic \
     and certificate leaf[subject.OU] = \"6HY86HTCHT\" and notarized";
 
-/// Where the releases are and who signs them: `plugins.updater` in `tauri.conf.json`.
-struct Source {
+/// What `tauri.conf.json` says about this program, where its releases are and who signs
+/// them.
+pub struct Source {
+    pub identifier: String,
+    pub version: String,
+    pub build: String,
     feed: String,
     key: String,
 }
 
-fn source() -> &'static Source {
+pub fn source() -> &'static Source {
     static SOURCE: OnceLock<Source> = OnceLock::new();
     SOURCE.get_or_init(|| {
         let config: Value = serde_json::from_str(include_str!("../tauri.conf.json"))
@@ -42,6 +46,9 @@ fn source() -> &'static Source {
         let updater = &config["plugins"]["updater"];
         let text = |value: &Value| value.as_str().expect("it is set").to_string();
         Source {
+            identifier: text(&config["identifier"]),
+            version: text(&config["version"]),
+            build: text(&config["bundle"]["macOS"]["bundleVersion"]),
             feed: text(&updater["endpoints"][0]),
             key: text(&updater["pubkey"]),
         }
@@ -53,6 +60,13 @@ fn source() -> &'static Source {
 pub struct Installed {
     pub version: String,
     pub build: Option<u64>,
+}
+
+impl Installed {
+    /// "1.0.2 (12)".
+    pub fn label(&self) -> String {
+        crate::version::label(&self.version, self.build)
+    }
 }
 
 /// A release that is newer than the installed Parrot and runs on this Mac.
@@ -353,13 +367,36 @@ fn verify_app(app: &Path, version: &str, build: u64, requirement: &str) -> io::R
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     const IDENTIFIER: &str = "co.superdone.parrot";
 
+    fn signed_app(folder: &Path, version: &str, identifier: &str) -> PathBuf {
+        app_with_build(folder, version, 7, identifier)
+    }
+
+    /// Parrot as `update` puts it in place.
+    pub fn made_up_app(folder: &Path, version: &str, build: u64) -> PathBuf {
+        app_with_build(folder, version, build, IDENTIFIER)
+    }
+
+    pub fn made_up_release(version: &str, build: u64) -> Release {
+        Release {
+            build,
+            ..release(version)
+        }
+    }
+
+    /// What `prepare` returns, without a download.
+    pub fn made_up_update(release: Release, bundle: &Path) -> io::Result<Ready> {
+        let folder = tempfile::tempdir()?;
+        made_up_app(folder.path(), &release.version, release.build);
+        Ready::new(&archive_in(folder.path()), release, bundle, PARROT)
+    }
+
     /// An app signed without a developer, as anyone can make one.
-    fn signed_app(folder: &Path, version: &str, identifier: &str) -> std::path::PathBuf {
+    fn app_with_build(folder: &Path, version: &str, build: u64, identifier: &str) -> PathBuf {
         let app = folder.join("Parrot.app");
         let contents = app.join("Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
@@ -372,7 +409,7 @@ mod tests {
                 <key>CFBundleIdentifier</key><string>{identifier}</string>
                 <key>CFBundlePackageType</key><string>APPL</string>
                 <key>CFBundleShortVersionString</key><string>{version}</string>
-                <key>CFBundleVersion</key><string>7</string>
+                <key>CFBundleVersion</key><string>{build}</string>
                 </dict></plist>"#
             ),
         )
@@ -547,9 +584,13 @@ mod tests {
     fn archive_with(version: &str) -> Vec<u8> {
         let folder = tempfile::tempdir().unwrap();
         signed_app(folder.path(), version, IDENTIFIER);
+        archive_in(folder.path())
+    }
+
+    fn archive_in(folder: &Path) -> Vec<u8> {
         Command::new("/usr/bin/tar")
             .args(["-czf", "-", "-C"])
-            .arg(folder.path())
+            .arg(folder)
             .arg("Parrot.app")
             .output()
             .unwrap()

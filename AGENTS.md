@@ -73,10 +73,14 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `autostart.rs` - Auto-launch. What macOS says is what the windows show, not the saved setting
 - `settings.rs` - Application settings management; `settings_file.rs` reads and writes the file, and keeps a damaged one
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
+- `mcp/` - Parrot for Claude, started with `--mcp` (macOS): the protocol, the tools and what each may do
+- `claude_access.rs` - Whether Claude may use Parrot, read from the disk every time, and the help on connecting it
+- `app_lock.rs` - Held while Parrot is open, so that nobody replaces it from outside (macOS)
+- `update_request.rs` - How Claude asks an open Parrot to update
 - `renamed.rs` - Takes over what Parrot kept as `co.superdone.say`, up to 0.3.1
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
-- `updates.rs` - With Auto-update on, checks GitHub for a newer Parrot and installs it by itself while nobody is using the app. With it off, nothing may contact GitHub
+- `updates.rs` - With Auto-update on, checks GitHub for a newer Parrot and installs it by itself while nobody is using the app. With it off, nothing may contact GitHub, except when the user asks Claude for an update
 - `log_file.rs` - The log on macOS, never readable by other users of the Mac
 - `release.rs` - Finds, checks and installs an update, without Tauri. The two apps change places in one step (macOS)
 - `reopen.rs` - Starts Parrot again after an update and makes sure that it runs (macOS)
@@ -217,6 +221,7 @@ Handy supports command-line parameters on all platforms for integration with scr
 | `--cancel`               | Cancel the current operation on a running instance                                      |
 | `--start-hidden`         | Launch without showing the main window (honored even with `--no-tray`)                  |
 | `--no-tray`              | Launch without system tray (closing the window quits; on macOS Handy stays in the Dock) |
+| `--mcp`                  | Serve Claude over standard input and output, without the app (macOS; no other flags)    |
 | `--debug`                | Enable debug mode with verbose (Trace) logging                                          |
 
 **Key design decisions:**

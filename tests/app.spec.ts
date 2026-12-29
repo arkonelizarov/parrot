@@ -33,11 +33,18 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
       const calls: string[] = [];
       const sent: Record<string, unknown> = {};
       const callbacks = new Map<number, unknown>();
+      type Listener = (event: unknown) => void;
+      const listeners: [string, Listener][] = [];
       Object.assign(window, {
         calls,
         sent,
         callbacks,
         answers,
+        /** What Rust does with `app.emit`. */
+        emit: (event: string, payload: unknown) =>
+          listeners
+            .filter(([name]) => name === event)
+            .forEach(([, listener]) => listener({ event, id: 0, payload })),
         __TAURI_OS_PLUGIN_INTERNALS__: {
           platform: "macos",
           os_type: "macos",
@@ -64,7 +71,14 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
             if (command.startsWith("plugin:macos-permissions"))
               return answers.permissions;
             if (command === "app_version") return "1.0.0 (21)";
-            if (command === "plugin:event|listen") return id++;
+            if (command === "plugin:event|listen") {
+              const { event, handler } = args as {
+                event: string;
+                handler: number;
+              };
+              listeners.push([event, callbacks.get(handler) as Listener]);
+              return id++;
+            }
             const answer = answers[command] as { refused?: string } | undefined;
             if (answer?.refused) throw answer.refused;
             return answer ?? null;
@@ -146,6 +160,119 @@ test("a refused setting goes back and says so", async ({ page }) => {
     page.getByRole("status").filter({ hasText: "The disk is full" }),
   ).toBeVisible();
   await expect(recordings).toBeChecked();
+});
+
+test("turns Claude access on and says how to connect Claude", async ({
+  page,
+}) => {
+  await open(page);
+  const access = page.getByRole("button", { name: "Claude access" });
+  const next = page.getByText("Now connect Claude.");
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  await expect(access).toHaveAccessibleDescription(/go to its AI service/);
+  await expect(next).toBeHidden();
+  /** What Rust saves. */
+  const save = (on: boolean, connect: boolean) =>
+    page.evaluate(
+      ([on, connect]) => {
+        const { answers } = window as unknown as {
+          answers: { get_app_settings: Record<string, unknown> };
+        };
+        answers.get_app_settings = {
+          ...answers.get_app_settings,
+          claude_access: on,
+          claude_to_connect: connect,
+        };
+      },
+      [on, connect],
+    );
+
+  await save(true, true);
+  await access.click();
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toBeVisible();
+  // The tip would cover it, so it's gone until the pointer comes back.
+  const tip = access.locator("span");
+  await expect(tip).toBeHidden();
+  await page.mouse.move(5, 300);
+  await access.hover();
+  await expect(tip).toBeVisible();
+
+  await save(true, false);
+  await page.getByRole("button", { name: "Show How" }).click();
+  await expect(next).toBeHidden();
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  expect(await calls(page, "show_how_to_connect_claude")).toBe(1);
+
+  await save(false, false);
+  await access.click();
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+});
+
+test("shows at once what is changed under the menu bar icon", async ({
+  page,
+}) => {
+  await open(page);
+  const access = page.getByRole("button", { name: "Claude access" });
+  const next = page.getByText("Now connect Claude.");
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  /** What Rust does for a click in the other window. */
+  const change = (on: boolean, connect: boolean) =>
+    page.evaluate(
+      ([on, connect]) => {
+        const { answers, emit } = window as unknown as {
+          answers: { get_app_settings: Record<string, unknown> };
+          emit: (event: string, payload: unknown) => void;
+        };
+        answers.get_app_settings = {
+          ...answers.get_app_settings,
+          claude_access: on,
+          claude_to_connect: connect,
+        };
+        emit("settings-changed", { setting: "claude_access" });
+      },
+      [on, connect],
+    );
+
+  await change(true, true);
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toBeVisible();
+  await change(true, false);
+  await expect(next).toBeHidden();
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  await change(false, false);
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  expect(await calls(page, "change_claude_access_setting")).toBe(0);
+});
+
+test("how to connect Claude is there again when the window opens", async ({
+  page,
+}) => {
+  await open(page, {
+    get_app_settings: {
+      ...SETTINGS,
+      claude_access: true,
+      claude_to_connect: true,
+    },
+    show_how_to_connect_claude: { refused: "No browser" },
+  });
+  const next = page.getByText("Now connect Claude.");
+  await expect(next).toBeVisible();
+  // It stays if the help can't be opened.
+  await page.getByRole("button", { name: "Show How" }).click();
+  await expect(page.getByText("No browser").first()).toBeVisible();
+  await expect(next).toBeVisible();
+});
+
+test("Claude access that can't be saved stays off", async ({ page }) => {
+  await open(page, {
+    change_claude_access_setting: { refused: "The disk is full" },
+  });
+  const access = page.getByRole("button", { name: "Claude access" });
+  await access.click();
+  await expect(page.getByText("The disk is full").first()).toBeVisible();
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Now connect Claude")).toBeHidden();
 });
 
 test("says that macOS has to allow Auto-launch", async ({ page }) => {

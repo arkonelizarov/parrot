@@ -1,7 +1,8 @@
 //! Keeps Parrot up to date while Auto-update is on. It asks GitHub for the latest
 //! release at once when that is turned on, and then now and again. A newer one is
 //! downloaded right away and put in place as soon as nobody is using the app. While
-//! Auto-update is off, nothing here contacts GitHub, and no update is offered.
+//! Auto-update is off, nothing here contacts GitHub, and no update is offered. The one
+//! exception is when the user asks Claude to update Parrot, see `update_request.rs`.
 //! `scripts/release.sh` publishes the feed this reads.
 
 #[cfg(target_os = "macos")]
@@ -21,7 +22,8 @@ use tokio::sync::Notify;
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
 #[cfg(target_os = "macos")]
 use crate::release::Release;
-use crate::{cli::CliArgs, settings, tray};
+use crate::update_request::{self, Progress};
+use crate::{claude_access, cli::CliArgs, settings, tray};
 
 /// Leaves the start to loading the model and the shortcuts.
 const FIRST_CHECK: Duration = Duration::from_secs(60);
@@ -174,13 +176,21 @@ pub fn turned_off(app: &AppHandle) {
     }
 }
 
-/// Drops `work`, and with it the connection to GitHub, once Auto-update is off.
+/// For when the user turns Auto-update off, which also ends what Claude has asked for.
+pub fn turn_off(app: &AppHandle) {
+    let request = update_request::pending();
+    update_request::tell(app, Progress::TurnedOff, None);
+    update_request::end(request);
+    turned_off(app);
+}
+
+/// Drops `work`, and with it the connection to GitHub, once no update is wanted.
 async fn unless_turned_off<T>(
     app: &AppHandle,
     work: impl std::future::Future<Output = T>,
 ) -> Option<T> {
     let off = async {
-        while auto_update_is_on(app) {
+        while is_wanted(app) {
             tokio::time::sleep(WAIT_STEP).await;
         }
     };
@@ -205,6 +215,8 @@ pub fn watch(app: &AppHandle) {
     if cfg!(debug_assertions) {
         return;
     }
+    #[cfg(target_os = "macos")]
+    update_request::listen(app, check_now);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let check_now = &app.state::<UpdateState>().inner().check_now;
@@ -215,11 +227,14 @@ pub fn watch(app: &AppHandle) {
         let mut checked: Option<SystemTime> = None;
         let mut tries = Tries::after_start(std::env::var(UPDATED_TO).ok());
         loop {
-            if auto_update_is_on(&app) && (asked || is_due(checked, SystemTime::now())) {
-                if asked {
+            let request = update_request::pending();
+            if is_wanted(&app) && (asked || is_due(checked, SystemTime::now())) {
+                // Claude may ask often, and each try downloads the whole app.
+                if asked && request == 0 {
                     tries.start_over();
                 }
                 look(&app, &mut tries).await;
+                update_request::end(request);
                 // After the look: it may have waited long for the window to close.
                 checked = Some(SystemTime::now());
             }
@@ -355,6 +370,15 @@ fn auto_update_is_on(app: &AppHandle) -> bool {
     settings.auto_update && settings::update_checks_effectively_enabled(&settings)
 }
 
+/// Whether updates are looked for and installed: with Auto-update, or for as long as it
+/// takes to do what Claude was asked for.
+fn is_wanted(app: &AppHandle) -> bool {
+    auto_update_is_on(app)
+        || (update_request::pending() != 0
+            && claude_access::is_on_for(app)
+            && settings::update_checks_effectively_enabled(&settings::get_settings(app)))
+}
+
 /// Without these rights, installing asks for the password of the Mac. That must
 /// only follow a click.
 #[cfg(target_os = "macos")]
@@ -362,8 +386,12 @@ fn can_replace_itself() -> bool {
     let Ok(binary) = std::env::current_exe() else {
         return false;
     };
-    bundle_of(&binary)
-        .is_some_and(|bundle| is_writable(bundle) && bundle.parent().is_some_and(is_writable))
+    bundle_of(&binary).is_some_and(can_replace)
+}
+
+#[cfg(target_os = "macos")]
+pub fn can_replace(bundle: &Path) -> bool {
+    is_writable(bundle) && bundle.parent().is_some_and(is_writable)
 }
 
 /// Whether moving Parrot to Applications would let it replace itself.
@@ -443,18 +471,21 @@ async fn look(app: &AppHandle, tries: &mut Tries) {
         .fetch_add(1, Ordering::SeqCst)
         + 1;
     let Some(found) = unless_turned_off(app, newer(app)).await else {
+        update_request::tell(app, Progress::TurnedOff, None);
         turned_off(app);
         return;
     };
     let update = match found {
         Ok(Some(update)) => update,
         Ok(None) => {
+            update_request::tell(app, Progress::UpToDate, None);
             finish_check(app, UpdateStage::UpToDate, Some(None));
             clear_result_later(app, check);
             return;
         }
         Err(e) => {
             debug!("Could not check for an update: {e}");
+            update_request::tell(app, Progress::CouldNotCheck, None);
             finish_check(app, UpdateStage::Failed, None);
             clear_result_later(app, check);
             return;
@@ -473,6 +504,13 @@ async fn look(app: &AppHandle, tries: &mut Tries) {
     } else {
         UpdateStage::Installing
     };
+    let progress = match stage {
+        UpdateStage::NeedsMove => Progress::NeedsMove,
+        UpdateStage::ByHand => Progress::NeedsPassword,
+        UpdateStage::Failed => Progress::CouldNotInstall,
+        _ => Progress::Working,
+    };
+    update_request::tell(app, progress, Some(&version));
     if !finish_check(app, stage, Some(Some(label_of(&update)))) {
         return;
     }
@@ -489,11 +527,18 @@ async fn look(app: &AppHandle, tries: &mut Tries) {
     match installed {
         Ok(()) => {
             debug!("Nothing to install any more, so the update is dropped");
+            let progress = if is_wanted(app) {
+                Progress::UpToDate
+            } else {
+                Progress::TurnedOff
+            };
+            update_request::tell(app, progress, None);
             change(app, |status| *status = UpdateStatus::default());
         }
         Err(e) => {
             warn!("Could not update by itself: {e}");
             tries.failed += 1;
+            update_request::tell(app, Progress::CouldNotInstall, Some(&version));
             change(app, |status| status.stage = UpdateStage::Failed);
             clear_result_later(app, check);
         }
@@ -745,14 +790,15 @@ fn may_restart(app: &AppHandle, start: Start) -> bool {
 }
 
 /// Returns `false` if Auto-update was turned off meanwhile.
-async fn wait_for_restart(app: &AppHandle, start: Start) -> bool {
+async fn wait_for_restart(app: &AppHandle, start: Start, version: &str) -> bool {
     loop {
-        if !auto_update_is_on(app) {
+        if !is_wanted(app) {
             return false;
         }
         if may_restart(app, start) {
             return true;
         }
+        update_request::tell(app, Progress::InUse, Some(version));
         tokio::time::sleep(WAIT_STEP).await;
     }
 }
@@ -768,7 +814,7 @@ async fn install_by_itself(app: &AppHandle, release: Release) -> std::io::Result
     };
     let mut ready = ready?;
     loop {
-        if !wait_for_restart(app, Start::ByItself).await {
+        if !wait_for_restart(app, Start::ByItself, &ready.release().version).await {
             return Ok(());
         }
         // Once more, because the wait may have been long.
@@ -776,7 +822,7 @@ async fn install_by_itself(app: &AppHandle, release: Release) -> std::io::Result
             .await
             .map_err(std::io::Error::other)??;
         // That takes a moment, in which a dictation could start.
-        if may_restart(app, Start::ByItself) && auto_update_is_on(app) {
+        if may_restart(app, Start::ByItself) && is_wanted(app) {
             break;
         }
     }
@@ -806,7 +852,7 @@ async fn replace_and_restart(
     start: Start,
 ) -> tauri_plugin_updater::Result<()> {
     loop {
-        if !wait_for_restart(app, start).await {
+        if !wait_for_restart(app, start, &update.version).await {
             return Ok(());
         }
         // Once more, because the wait may have been long.

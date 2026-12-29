@@ -26,13 +26,15 @@ fn is_plain_file_name(name: &str) -> bool {
 /// Opens the database so that what is deleted from it is overwritten.
 fn open_database(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
+    // Claude may be reading, for up to two seconds.
+    conn.busy_timeout(Duration::from_secs(5))?;
     // Answers with the new value, so not `pragma_update`.
     conn.query_row("PRAGMA secure_delete = ON", [], |_| Ok(()))?;
     Ok(conn)
 }
 
 /// "Prrt", in the database's `application_id` once `rewrite_once` is done.
-const REWRITTEN: i32 = i32::from_be_bytes(*b"Prrt");
+pub const REWRITTEN: i32 = i32::from_be_bytes(*b"Prrt");
 
 /// Rewrites the file, so that it is all as `open_database` keeps it.
 fn rewrite_once(conn: &Connection) -> Result<()> {
@@ -471,6 +473,17 @@ static MIGRATIONS: &[M] = &[
     M::up("ALTER TABLE transcription_history ADD COLUMN post_process_prompt TEXT;"),
     M::up("ALTER TABLE transcription_history ADD COLUMN post_process_requested BOOLEAN NOT NULL DEFAULT 0;"),
 ];
+
+/// The `user_version` of a history that is up to date.
+pub const NEWEST_VERSION: i32 = MIGRATIONS.len() as i32;
+
+/// As a new Parrot makes it.
+#[cfg(test)]
+pub fn empty_history(path: &Path) {
+    let mut conn = open_database(path).unwrap();
+    HistoryManager::apply_migrations(&mut conn).unwrap();
+    rewrite_once(&conn).unwrap();
+}
 
 /// Nullable columns added outside [`MIGRATIONS`]; see
 /// [`HistoryManager::apply_migrations`].

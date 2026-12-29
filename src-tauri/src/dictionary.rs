@@ -136,6 +136,23 @@ pub fn add(words: &mut Vec<DictionaryWord>, entry: DictionaryWord) -> Result<(),
     Ok(())
 }
 
+/// As [`add`], but a known word keeps its spelling and its place. Returns where it is.
+#[cfg(target_os = "macos")]
+pub fn add_to(words: &mut Vec<DictionaryWord>, entry: DictionaryWord) -> Result<usize, String> {
+    let entry = tidy_one(entry)?;
+    match position(words, &entry.word) {
+        // Those it has already are left out when the list is tidied.
+        Some(at) => {
+            words[at].heard.extend(entry.heard);
+            Ok(at)
+        }
+        None => {
+            words.insert(0, entry);
+            Ok(0)
+        }
+    }
+}
+
 /// Makes the change from `before` to `after`, and leaves alone what was added to the
 /// word meanwhile. If the word is gone, it's added again.
 pub fn change(
@@ -166,7 +183,12 @@ pub fn remove(words: &mut Vec<DictionaryWord>, word: &str) {
     }
 }
 
-fn position(words: &[DictionaryWord], word: &str) -> Option<usize> {
+/// Whether there is anything in it that could be said.
+pub fn can_be_said(phrase: &str) -> bool {
+    !tokens(phrase).is_empty()
+}
+
+pub fn position(words: &[DictionaryWord], word: &str) -> Option<usize> {
     let word = word.to_lowercase();
     words
         .iter()

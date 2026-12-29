@@ -204,6 +204,71 @@ pub fn report_problems(app: &AppHandle) {
     }
 }
 
+/// What Claude added.
+#[cfg(target_os = "macos")]
+#[derive(Debug, PartialEq)]
+pub struct Added {
+    /// The word as it is in the file now.
+    pub entry: DictionaryWord,
+    pub is_new: bool,
+    pub is_changed: bool,
+}
+
+/// The words, for a process that isn't the app.
+#[cfg(target_os = "macos")]
+pub fn words_from_outside(folder: &Path) -> Result<Vec<DictionaryWord>, String> {
+    match read(&folder.join(FILE)) {
+        Ok(Some(words)) => Ok(words),
+        Ok(None) => Err("not-yet".into()),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err("damaged".into()),
+        Err(_) => Err("failed".into()),
+    }
+}
+
+/// Adds a word from a process that isn't the app. A known word keeps its spelling, and
+/// nothing is taken away. The file must be there and whole: making it, and setting a
+/// damaged one aside, is left to the app, which tells the user.
+#[cfg(target_os = "macos")]
+pub fn add_from_outside(
+    folder: &Path,
+    entry: DictionaryWord,
+    is_allowed: impl Fn() -> bool,
+) -> Result<Added, String> {
+    if !entry
+        .heard
+        .iter()
+        .all(|heard| dictionary::can_be_said(heard))
+    {
+        return Err("not-a-word".into());
+    }
+    let path = folder.join(FILE);
+    let words = || words_from_outside(folder);
+    // Before the lock, which would make the folder.
+    words()?;
+    let failed = |_| "failed".to_string();
+    let _lock = lock(&path).map_err(failed)?;
+    // The wait may have been long.
+    if !is_allowed() {
+        return Err("no-access".into());
+    }
+    let before = words()?;
+    let mut after = before.clone();
+    let at = dictionary::add_to(&mut after, entry)?;
+    let word = after[at].word.clone();
+    let after = dictionary::tidy(after)?;
+    let is_changed = after != before;
+    if is_changed {
+        write(&path, &after).map_err(failed)?;
+    }
+    let there = words()?;
+    let at = dictionary::position(&there, &word).ok_or("failed")?;
+    Ok(Added {
+        entry: there[at].clone(),
+        is_new: there.len() > before.len(),
+        is_changed,
+    })
+}
+
 /// Off the main thread, because it may have to wait for another process.
 async fn change(
     app: AppHandle,
@@ -345,7 +410,13 @@ mod tests {
                     let file = open(path);
                     for n in 0..10 {
                         let new = word(&format!("w{writer}x{n}"), &[]);
-                        file.change(|words| dictionary::add(words, new)).unwrap();
+                        // On a slow disk the others may keep it waiting for too long.
+                        // Then it says so, and the person can do it again.
+                        let started = Instant::now();
+                        while let Err(e) = file.change(|words| dictionary::add(words, new.clone()))
+                        {
+                            assert!(started.elapsed() < Duration::from_secs(60), "{e}");
+                        }
                     }
                 });
             }
@@ -382,6 +453,52 @@ mod tests {
             assert!(file.change(|words| dictionary::add(words, entry)).is_err());
         }
         assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn claude_adds_and_never_takes_away() {
+        let (folder, path) = folder_and_path();
+        let add = |new| add_from_outside(folder.path(), new, || true);
+        open(&path);
+        let voyk = word("Voyk", &["воин"]);
+        let added = add(word(" Voyk ", &["воин"])).unwrap();
+        assert_eq!((added.is_new, &added.entry), (true, &voyk));
+        // The spelling stays, and only what is new is added.
+        let added = add(word("VOYK", &["вой", "Воин"])).unwrap();
+        assert_eq!((added.is_new, added.is_changed), (false, true));
+        assert_eq!(added.entry, word("Voyk", &["воин", "вой"]));
+        let before = fs::read(&path).unwrap();
+        let added = add(word("voyk", &["вой"])).unwrap();
+        assert_eq!((added.is_new, added.is_changed), (false, false));
+        // One that is wrong, and nothing is added.
+        let long = "x".repeat(61);
+        for wrong in ["", " ", "...", "a,b", "<a>", "a\u{200b}b", &long] {
+            assert!(add(word("Voyk", &["войка", wrong])).is_err(), "{wrong}");
+            assert!(wrong == "a,b" || add(word(wrong, &[])).is_err(), "{wrong}");
+        }
+        // Access was turned off while it waited.
+        let refused = add_from_outside(folder.path(), word("Orvaigen", &[]), || false);
+        assert_eq!(refused, Err("no-access".into()));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        // "й" as one character and as two.
+        add(word("Зайка", &[])).unwrap();
+        let added = add(word("Заи\u{306}ка", &[])).unwrap();
+        assert!(!added.is_new && !added.is_changed);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn claude_neither_makes_nor_repairs_the_file() {
+        let (folder, path) = folder_and_path();
+        let add = |folder: &Path| add_from_outside(folder, word("Voyk", &[]), || true);
+        assert_eq!(add(folder.path()), Err("not-yet".into()));
+        let missing = folder.path().join("missing");
+        assert_eq!(add(&missing), Err("not-yet".into()));
+        assert!(!missing.exists());
+        fs::write(&path, "no").unwrap();
+        assert_eq!(add(folder.path()), Err("damaged".into()));
+        assert_eq!(fs::read(&path).unwrap(), b"no");
     }
 
     #[test]

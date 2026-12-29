@@ -25,6 +25,7 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 - 2.5. The answer of the AI is cleaned before it is pasted, and does not run anything by itself.
 - 2.6. A speech model from the catalog is checked before Parrot opens it.
 - 2.7. Parrot does not record what you type.
+- 2.8. Claude can read your dictated texts and your dictionary, add words to it and update Parrot only while you keep Claude access on. It is off at first. Claude gets no recordings and can't delete anything.
 
 ## 3. What is stored
 
@@ -41,8 +42,10 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 
 - 5.1. A storage of speech models, for the model.
 - 5.2. The AI service you chose, only when you use it.
+- 5.3. GitHub, when you ask Claude to update Parrot, even with Auto-update off.
 
 ## 6. What this does not protect from
 
 - 6.1. The AI service sees the text you send it.
 - 6.2. If Copy last text is on, your last text stays on the clipboard, where other programs can read it.
+- 6.3. What Claude reads goes to the AI service it uses. While Claude access is on, other programs on your Mac can use it too.

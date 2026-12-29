@@ -129,6 +129,8 @@ const settingUpdaters: {
   keep_recordings: (value) =>
     commands.changeKeepRecordingsSetting(value as boolean),
   auto_update: (value) => commands.changeAutoUpdateSetting(value as boolean),
+  claude_access: (value) =>
+    commands.changeClaudeAccessSetting(value as boolean),
   show_whats_new_on_update: (value) =>
     commands.changeShowWhatsNewOnUpdateSetting(value as boolean),
   whats_new_last_seen_version: (value) =>
