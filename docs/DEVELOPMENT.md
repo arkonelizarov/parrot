@@ -51,11 +51,12 @@ flowchart LR
 | What                  | Format        | Written by            |
 | --------------------- | ------------- | --------------------- |
 | `settings_store.json` | JSON          | `settings_file.rs`    |
+| `dictionary.json`     | JSON          | `dictionary_file.rs`  |
 | `history.db`          | SQLite        | `managers/history.rs` |
 | `recordings/`         | WAV           | `managers/history.rs` |
 | `models/`             | GGUF and JSON | `managers/model.rs`   |
 
-Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default. A damaged history is kept as `history.damaged-1.db` until someone presses Delete all, or until its time is up if Keep is set to a period, and the new one lists the recordings that are still there, without their texts. Time Machine backs all of this up, along with the Keychain.
+Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The AI key is in the Keychain (`secrets.rs`), and the log in `~/Library/Logs/co.superdone.parrot` (`log_file.rs`). Settings are written aside and then put in place. A damaged file is kept as `settings_store.damaged-1.json`, without AI keys, and Parrot starts with Auto-launch, Auto-update and Voice recordings off. Settings from older versions are brought up to date when they are read, and a new setting always has a default. The dictionary has a file of its own since 1.2.0, because more than one process may change it: each change takes `dictionary.lock`, reads the file anew and puts a new one in place. The first start of 1.2.0 moves the words there from the settings, so a Parrot older than that doesn't see them any more. Its own words are taken over at the next start of a newer one. A damaged dictionary is set aside like the settings. A damaged history is kept as `history.damaged-1.db` until someone presses Delete all, or until its time is up if Keep is set to a period, and the new one lists the recordings that are still there, without their texts. Time Machine backs all of this up, along with the Keychain.
 
 **Network.** GitHub for updates, while Auto-update is on. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
 

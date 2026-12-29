@@ -1,17 +1,22 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { DictionaryWord } from "@/bindings";
+import { commands, type DictionaryWord } from "@/bindings";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDelete } from "@/components/ui/ConfirmDelete";
 import { IconButton } from "@/components/ui/IconButton";
 import { TextInput } from "@/components/ui/TextInput";
-import { useSettings } from "@/hooks/useSettings";
+import { useFocusBack } from "@/hooks/useFocusBack";
 import { useUnsavedInput } from "@/hooks/useUnsavedInput";
 import { addWord, changeWord, removeWord } from "@/lib/dictionary";
 import { notify } from "@/stores/noticeStore";
 
-const AddWord: React.FC = () => {
+/** The file may change without this window, so it's looked at again this often. */
+const LOOK_AGAIN_MS = 2000;
+
+type OnWords = (words: DictionaryWord[]) => void;
+
+const AddWord: React.FC<{ onWords: OnWords }> = ({ onWords }) => {
   const { t } = useTranslation();
   const [word, setWord] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -20,10 +25,15 @@ const AddWord: React.FC = () => {
 
   const add = async () => {
     setSaving(true);
-    const failed = await addWord(word);
+    const changed = await addWord(word);
     setSaving(false);
-    setError(failed);
-    if (!failed) setWord("");
+    if ("error" in changed) {
+      setError(changed.error);
+      return;
+    }
+    setError(null);
+    setWord("");
+    onWords(changed.words);
   };
 
   return (
@@ -61,11 +71,14 @@ const AddWord: React.FC = () => {
 };
 
 /** Changes a word, and what else it's heard as. */
-const EditWord: React.FC<{ entry: DictionaryWord; onClose: () => void }> = ({
-  entry,
-  onClose,
-}) => {
+const EditWord: React.FC<{
+  entry: DictionaryWord;
+  onWords: OnWords;
+  onClose: () => void;
+}> = ({ entry: now, onWords, onClose }) => {
   const { t } = useTranslation();
+  // As it was when the user began.
+  const [entry] = useState(now);
   const before = (entry.heard ?? []).join(", ");
   const [word, setWord] = useState(entry.word);
   const [heard, setHeard] = useState(before);
@@ -75,13 +88,14 @@ const EditWord: React.FC<{ entry: DictionaryWord; onClose: () => void }> = ({
 
   const save = async () => {
     setSaving(true);
-    const failed = await changeWord(entry.word, {
-      word: word.normalize("NFC"),
-      heard: heard.normalize("NFC").split(","),
-    });
+    const changed = await changeWord(entry, { word, heard: heard.split(",") });
     setSaving(false);
-    if (failed) setError(failed);
-    else onClose();
+    if ("error" in changed) {
+      setError(changed.error);
+      return;
+    }
+    onClose();
+    onWords(changed.words);
   };
 
   return (
@@ -128,20 +142,36 @@ const EditWord: React.FC<{ entry: DictionaryWord; onClose: () => void }> = ({
   );
 };
 
-const Word: React.FC<{ entry: DictionaryWord }> = ({ entry }) => {
+const Word: React.FC<{
+  entry: DictionaryWord;
+  onWords: OnWords;
+  /** Called with true while the user is at this word, and with false after. */
+  onBusy: (busy: boolean) => void;
+}> = ({ entry, onWords, onBusy }) => {
   const { t } = useTranslation();
   const [doing, setDoing] = useState<"edit" | "delete" | null>(null);
+  useEffect(() => {
+    if (!doing) return;
+    onBusy(true);
+    return () => onBusy(false);
+  }, [doing, onBusy]);
+  const opens = useFocusBack(doing);
   const heard = entry.heard ?? [];
 
   const remove = async () => {
-    const failed = await removeWord(entry.word);
-    if (failed) notify({ title: t(failed) });
+    const changed = await removeWord(entry.word);
+    if ("error" in changed) notify({ title: t(changed.error) });
+    else onWords(changed.words);
   };
 
   if (doing === "edit")
     return (
       <li className="px-[14px] py-[10px]">
-        <EditWord entry={entry} onClose={() => setDoing(null)} />
+        <EditWord
+          entry={entry}
+          onWords={onWords}
+          onClose={() => setDoing(null)}
+        />
       </li>
     );
 
@@ -165,12 +195,14 @@ const Word: React.FC<{ entry: DictionaryWord }> = ({ entry }) => {
           </div>
           <span className="-me-1.5 flex shrink-0">
             <IconButton
+              buttonRef={opens("edit")}
               label={t("app.dictionary.edit")}
               onClick={() => setDoing("edit")}
             >
               <Pencil size={15} />
             </IconButton>
             <IconButton
+              buttonRef={opens("delete")}
               label={t("app.dictionary.delete")}
               onClick={() => setDoing("delete")}
             >
@@ -186,22 +218,64 @@ const Word: React.FC<{ entry: DictionaryWord }> = ({ entry }) => {
 /** The user's own words, which every dictation gets right. */
 export const DictionaryView: React.FC = () => {
   const { t } = useTranslation();
-  const { getSetting } = useSettings();
-  const words = getSetting("dictionary") ?? [];
+  const [words, setWords] = useState<DictionaryWord[] | null>(null);
+  // How many words the user is at. The list stays as it is meanwhile, or a word could
+  // go away under what they type.
+  const busy = useRef(0);
+  // Changes made here so far. What was read before one is out of date after it.
+  const changes = useRef(0);
+  const onBusy = useCallback((is: boolean) => {
+    busy.current += is ? 1 : -1;
+  }, []);
+  const onWords = useCallback((changed: DictionaryWord[]) => {
+    changes.current += 1;
+    setWords(changed);
+  }, []);
+
+  useEffect(() => {
+    let closed = false;
+    const look = async () => {
+      const before = changes.current;
+      try {
+        const found = await commands.getDictionary();
+        if (closed || busy.current || before !== changes.current) return;
+        setWords((words) =>
+          JSON.stringify(words) === JSON.stringify(found) ? words : found,
+        );
+      } catch (e) {
+        console.error("Failed to read the dictionary:", e);
+      }
+    };
+    void look();
+    const timer = setInterval(() => {
+      if (!document.hidden && !busy.current) void look();
+    }, LOOK_AGAIN_MS);
+    return () => {
+      closed = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   return (
     <>
-      <AddWord />
-      {words.length ? (
+      <AddWord onWords={onWords} />
+      {words?.length ? (
         <ul className="divide-y divide-line rounded-[10px] border border-line bg-card">
           {words.map((entry) => (
-            <Word key={entry.word} entry={entry} />
+            <Word
+              key={entry.word}
+              entry={entry}
+              onWords={onWords}
+              onBusy={onBusy}
+            />
           ))}
         </ul>
       ) : (
-        <p className="py-[100px] text-center text-sm text-ink-2">
-          {t("app.dictionary.empty")}
-        </p>
+        words && (
+          <p className="py-[100px] text-center text-sm text-ink-2">
+            {t("app.dictionary.empty")}
+          </p>
+        )
       )}
     </>
   );

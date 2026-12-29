@@ -144,7 +144,7 @@ const TRANSCRIPTION_FIELD: &str = "transcription";
 /// Strip what can't be seen in an LLM's answer: invisible characters, control
 /// characters, which a terminal would act on, and those that turn the direction of
 /// the text, which can make it read differently from what it is.
-fn strip_invisible_chars(s: &str) -> String {
+pub fn strip_invisible_chars(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {

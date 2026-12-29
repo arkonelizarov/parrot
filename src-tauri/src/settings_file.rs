@@ -128,7 +128,7 @@ fn aside(path: &Path, number: u32) -> PathBuf {
 }
 
 /// Never over one that was set aside before, and without the AI keys.
-fn set_aside(path: &Path) -> io::Result<PathBuf> {
+pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let aside = (1..)
         .map(|number| aside(path, number))
         .find(|aside| aside.symlink_metadata().is_err())
@@ -182,7 +182,7 @@ fn after_object(bytes: &[u8]) -> &[u8] {
     &[]
 }
 
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }

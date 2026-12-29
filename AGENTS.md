@@ -69,6 +69,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `shortcut/` - Global keyboard shortcuts; `rules.rs` says which ones may be set
 - `paste_tx/borrowed.rs` - Takes the clipboard for a paste and gives back what was on it (macOS)
 - `dictionary.rs` - The user's own words: finds them in a transcript by how they sound, in Russian or English letters
+- `dictionary_file.rs` - Those words on the disk. Several processes may change them, so every change takes a lock and changes only its word
 - `autostart.rs` - Auto-launch. What macOS says is what the windows show, not the saved setting
 - `settings.rs` - Application settings management; `settings_file.rs` reads and writes the file, and keeps a damaged one
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need

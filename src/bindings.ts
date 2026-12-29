@@ -361,9 +361,34 @@ async setPostProcessSelectedPrompt(id: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async updateDictionary(words: DictionaryWord[]) : Promise<Result<null, string>> {
+async getDictionary() : Promise<DictionaryWord[]> {
+    return await TAURI_INVOKE("get_dictionary");
+},
+/**
+ * Adds a word, or what a known one is also heard as. Returns all words, as the others do.
+ */
+async addWord(entry: DictionaryWord) : Promise<Result<DictionaryWord[], string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("update_dictionary", { words }) };
+    return { status: "ok", data: await TAURI_INVOKE("add_word", { entry }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Changes only what differs between `before` and `after`.
+ */
+async changeWord(before: DictionaryWord, after: DictionaryWord) : Promise<Result<DictionaryWord[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_word", { before, after }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async removeWord(word: string) : Promise<Result<DictionaryWord[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_word", { word }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -956,7 +981,7 @@ selected_channel?: number | null; clamshell_microphone?: string | null; selected
  * Every language the person dictates in (codes, e.g. ["en", "zh"]),
  * picked during onboarding. Empty until then.
  */
-spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; dictionary?: DictionaryWord[]; model_unload_timeout?: ModelUnloadTimeout; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; 
+spoken_languages?: string[]; overlay_position?: OverlayPosition; debug_mode?: boolean; log_level?: LogLevel; model_unload_timeout?: ModelUnloadTimeout; history_limit?: number; recording_retention_period?: RecordingRetentionPeriod; 
 /**
  * Whether the voice is saved with the text in History.
  */
@@ -1146,7 +1171,7 @@ export type AfterRename = { auto_launch: boolean; ai_key: boolean }
 /**
  * The frontend maps each code to its text in `src/lib/notices.ts`.
  */
-export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved" | "HistoryReset" | "HistoryUnavailable" | "HistoryNotSaved" | "HistoryNotDeleted" | "AiKeyNotInKeychain" | "MoveToApplications"
+export type NoticeCode = "TranscriptionFailed" | "PasteFailed" | "PasteBlockedElevated" | "NoMicrophone" | "MicrophoneSilent" | "MicPermissionDenied" | "RecordingFailed" | "ModelLoadFailed" | "NoModelSelected" | "PostProcessFailed" | "AiKeyRejected" | "AiOffline" | "UpdateFailed" | "SettingsReset" | "SettingsNotSaved" | "DictionaryReset" | "HistoryReset" | "HistoryUnavailable" | "HistoryNotSaved" | "HistoryNotDeleted" | "AiKeyNotInKeychain" | "MoveToApplications"
 export type NoticeLevel = 
 /**
  * Nothing came out, or Handy can't do its job.
@@ -1161,7 +1186,7 @@ export type NoticeLevel =
  * overlay: a file job finishes while the user is doing something else, and
  * `Model` is a switch the user made in Settings or the tray.
  */
-export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving" | "history" | "historyentry" | "historycleanup" | "aikey" | "place"
+export type NoticeSource = "dictation" | "model" | "update" | "settings" | "saving" | "dictionary" | "history" | "historyentry" | "historycleanup" | "aikey" | "place"
 export type NoticesChanged = { 
 /**
  * Every active notice, newest first.

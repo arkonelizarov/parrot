@@ -487,7 +487,9 @@ pub struct AppSettings {
     pub debug_mode: bool,
     #[serde(default = "default_log_level")]
     pub log_level: LogLevel,
-    #[serde(default)]
+    /// Where the words were up to 1.1.0. Now they are in `dictionary_file.rs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[specta(skip)]
     pub dictionary: Vec<DictionaryWord>,
     #[serde(default)]
     pub model_unload_timeout: ModelUnloadTimeout,

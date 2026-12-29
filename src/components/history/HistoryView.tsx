@@ -15,6 +15,7 @@ import { ConfirmDelete, textButton } from "@/components/ui/ConfirmDelete";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/components/ui/Switch";
+import { useFocusBack } from "@/hooks/useFocusBack";
 import { useSettings } from "@/hooks/useSettings";
 import { canBeHeard } from "@/lib/dictionary";
 import { notify } from "@/stores/noticeStore";
@@ -108,6 +109,7 @@ const Header: React.FC<{
 }> = ({ count, damaged, onDeleteAll }) => {
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
+  const opens = useFocusBack(asking ? "delete" : null);
 
   return (
     <div className="mb-[14px] divide-y divide-line rounded-[10px] border border-line bg-card">
@@ -139,6 +141,7 @@ const Header: React.FC<{
             </button>
             {(count !== 0 || damaged) && (
               <button
+                ref={opens("delete")}
                 type="button"
                 onClick={() => setAsking(true)}
                 className={`${textButton} text-error hover:underline`}
@@ -172,6 +175,10 @@ const Entry: React.FC<{
   const [asking, setAsking] = useState(false);
   // What was heard wrong and goes to the dictionary.
   const [heard, setHeard] = useState<string | null>(null);
+  // Correcting starts in the menu, so it goes back to the first button for text.
+  const opens = useFocusBack(
+    asking ? "delete" : heard !== null ? "copy" : null,
+  );
   const textRef = useRef<HTMLParagraphElement>(null);
   // What was typed: the AI's version, if it made one.
   const text = (entry.post_processed_text || entry.transcription_text).trim();
@@ -285,6 +292,7 @@ const Entry: React.FC<{
           )}
           {text && (
             <IconButton
+              buttonRef={opens("copy")}
               label={t(copied ? "app.history.copied" : "app.history.copy")}
               onClick={() => void copy(text)}
             >
@@ -292,6 +300,7 @@ const Entry: React.FC<{
             </IconButton>
           )}
           <IconButton
+            buttonRef={opens("delete")}
             label={t("app.history.delete")}
             onClick={() => setAsking(true)}
           >

@@ -18,9 +18,9 @@ export const TeachWord: React.FC<{ heard: string; onClose: () => void }> = ({
 
   const save = async () => {
     setSaving(true);
-    const failed = await addWord(word, [heard.normalize("NFC")]);
+    const changed = await addWord(word, [heard]);
     setSaving(false);
-    if (failed) setError(failed);
+    if ("error" in changed) setError(changed.error);
     else onClose();
   };
 

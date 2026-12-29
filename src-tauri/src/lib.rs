@@ -10,6 +10,7 @@ pub mod cli;
 mod clipboard;
 mod commands;
 mod dictionary;
+mod dictionary_file;
 pub mod engine_supervisor;
 mod helpers;
 mod input;
@@ -504,6 +505,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // Create the recording overlay window (hidden by default)
     utils::create_recording_overlay(app_handle);
     settings::report_problems(app_handle);
+    dictionary_file::report_problems(app_handle);
     history_manager.watch();
     if updates::runs_from_a_disk_image() {
         notices::raise(
@@ -860,7 +862,10 @@ pub fn run(mut cli_args: CliArgs) {
             shortcut::set_post_process_provider,
             shortcut::fetch_post_process_models,
             shortcut::set_post_process_selected_prompt,
-            shortcut::update_dictionary,
+            dictionary_file::get_dictionary,
+            dictionary_file::add_word,
+            dictionary_file::change_word,
+            dictionary_file::remove_word,
             shortcut::suspend_all_bindings,
             shortcut::resume_all_bindings,
             shortcut::change_mute_while_recording_setting,

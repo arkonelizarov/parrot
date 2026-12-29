@@ -37,6 +37,7 @@ const open = async (page: Page, answers: Record<string, unknown> = {}) => {
         calls,
         sent,
         callbacks,
+        answers,
         __TAURI_OS_PLUGIN_INTERNALS__: {
           platform: "macos",
           os_type: "macos",
@@ -177,52 +178,85 @@ const sent = (page: Page, command: string) =>
 
 const DICTIONARY = [{ word: "Voyk", heard: ["воин"] }];
 
+/** Changes what `command` answers from now on. */
+const answer = (page: Page, command: string, answer: unknown) =>
+  page.evaluate(
+    ([command, answer]) => {
+      const { answers } = window as unknown as {
+        answers: Record<string, unknown>;
+      };
+      answers[command as string] = answer;
+    },
+    [command, answer],
+  );
+
 test("adds a word to the dictionary", async ({ page }) => {
-  await open(page, {
-    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
-  });
+  const added = [{ word: "Orvaigen", heard: [] }, ...DICTIONARY];
+  await open(page, { get_dictionary: DICTIONARY, add_word: added });
   await page.getByText("Dictionary", { exact: true }).click();
   await expect(page.getByText("Also heard as воин")).toBeVisible();
+  await answer(page, "get_dictionary", added);
   const word = page.getByRole("textbox", { name: "Add a name or a word" });
-  await word.fill(" Orvaigen ");
+  await word.fill("Orvaigen");
   await word.press("Enter");
   await expect(word).toHaveValue("");
-  expect(await sent(page, "update_dictionary")).toEqual({
-    words: [{ word: "Orvaigen", heard: [] }, ...DICTIONARY],
-  });
-  // One that's there keeps what it's heard as.
-  await word.fill("voyk");
-  await word.press("Enter");
-  await expect(word).toHaveValue("");
-  expect(await sent(page, "update_dictionary")).toEqual({
-    words: [{ word: "voyk", heard: ["воин"] }],
+  await expect(page.getByText("Orvaigen", { exact: true })).toBeVisible();
+  expect(await sent(page, "add_word")).toEqual({
+    entry: { word: "Orvaigen", heard: [] },
   });
 });
 
 test("changes and deletes a word", async ({ page }) => {
+  const changed = [{ word: "Voyk", heard: ["воин", "вой"] }];
   await open(page, {
-    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
+    get_dictionary: DICTIONARY,
+    change_word: changed,
+    remove_word: [],
   });
   await page.getByText("Dictionary", { exact: true }).click();
   await page.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("textbox", { name: "Also heard as" }).fill("воин, вой");
+  await answer(page, "get_dictionary", changed);
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("button", { name: "Edit" })).toBeVisible();
-  expect(await sent(page, "update_dictionary")).toEqual({
-    words: [{ word: "Voyk", heard: ["воин", " вой"] }],
+  await expect(page.getByText("Also heard as воин, вой")).toBeVisible();
+  // Only the change is made, so what the word was before goes with it.
+  expect(await sent(page, "change_word")).toEqual({
+    before: DICTIONARY[0],
+    after: { word: "Voyk", heard: ["воин", " вой"] },
   });
+  await answer(page, "get_dictionary", []);
   await page.getByRole("button", { name: "Delete" }).click();
   await page
     .getByRole("alertdialog")
     .getByRole("button", { name: "Delete" })
     .click();
-  await expect
-    .poll(() => sent(page, "update_dictionary"))
-    .toEqual({ words: [] });
+  await expect(
+    page.getByText("Names and words that Parrot keeps getting wrong"),
+  ).toBeVisible();
+  expect(await sent(page, "remove_word")).toEqual({ word: "Voyk" });
+});
+
+test("shows a word added elsewhere, but not under what is typed", async ({
+  page,
+}) => {
+  await open(page, { get_dictionary: DICTIONARY });
+  await page.getByText("Dictionary", { exact: true }).click();
+  const added = page.getByText("Orvaigen", { exact: true });
+  await expect(page.getByText("Voyk", { exact: true })).toBeVisible();
+  await answer(page, "get_dictionary", [{ word: "Orvaigen", heard: [] }]);
+  await page.getByRole("button", { name: "Edit" }).click();
+  const heard = page.getByRole("textbox", { name: "Also heard as" });
+  await heard.fill("вой");
+  await page.waitForTimeout(2500);
+  await expect(heard).toHaveValue("вой");
+  await expect(added).toBeHidden();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(added).toBeVisible();
+  await expect(page.getByText("Voyk", { exact: true })).toBeHidden();
 });
 
 test("a word that can't be saved stays to be corrected", async ({ page }) => {
-  await open(page, { update_dictionary: { refused: "too-long" } });
+  await open(page, { add_word: { refused: "too-long" } });
   await page.getByText("Dictionary", { exact: true }).click();
   const word = page.getByRole("textbox", { name: "Add a name or a word" });
   await word.fill("Voyk");
@@ -249,7 +283,7 @@ const pickFromMenu = (page: Page, name: RegExp) =>
 
 test("a word heard wrong is corrected from History", async ({ page }) => {
   await open(page, {
-    get_app_settings: { ...SETTINGS, dictionary: DICTIONARY },
+    add_word: DICTIONARY,
     "plugin:menu|new": [1, "menu"],
   });
   await page.getByText("History", { exact: true }).click();
@@ -262,8 +296,8 @@ test("a word heard wrong is corrected from History", async ({ page }) => {
   await word.fill("Voyk");
   await word.press("Enter");
   await expect(word).toBeHidden();
-  expect(await sent(page, "update_dictionary")).toEqual({
-    words: [{ word: "Voyk", heard: ["воин", "Move"] }],
+  expect(await sent(page, "add_word")).toEqual({
+    entry: { word: "Voyk", heard: ["Move"] },
   });
 });
 
@@ -335,4 +369,43 @@ test("every button is large enough to hit", async ({ page }) => {
   await page.getByText("History", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Show more" })).toBeVisible();
   expect(await small()).toEqual([]);
+});
+
+test("the keyboard goes back to the button after Escape", async ({ page }) => {
+  await open(page, {
+    get_dictionary: DICTIONARY,
+  });
+  const back = async (name: string) => {
+    const button = page.getByRole("button", { name, exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(":focus")).not.toHaveAccessibleName(name);
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+  };
+  await page.getByRole("button", { name: "Dictionary", exact: true }).click();
+  await back("Edit");
+  await back("Delete");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await back("Delete");
+  await back("Delete all");
+});
+
+test("the keyboard goes to Copy after a correction from History", async ({
+  page,
+}) => {
+  await open(page, { "plugin:menu|new": [1, "menu"] });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const text = page.getByText(ENTRY.transcription_text);
+  const copy = page.getByRole("button", { name: "Copy", exact: true });
+  const word = page.getByRole("textbox", { name: "Whenever Parrot hears" });
+  for (const [time, key] of ["Escape", "Enter"].entries()) {
+    await text.dblclick({ position: { x: 10, y: 10 } });
+    await text.click({ button: "right", position: { x: 10, y: 10 } });
+    await expect.poll(() => calls(page, "plugin:menu|popup")).toBe(time + 1);
+    await pickFromMenu(page, /^Correct “Move”…$/);
+    await word.fill("Voyk");
+    await word.press(key);
+    await expect(copy).toBeFocused();
+  }
 });
