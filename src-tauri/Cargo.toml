@@ -164,6 +164,8 @@ objc2-service-management = "0.3.2"
 # The Keychain, for the AI key.
 security-framework = "3.7"
 tempfile = "3"
+# Checks that an update is signed with our key. The updater plugin uses it too.
+minisign-verify = "=0.2.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # PRIMARY selection access for Shift+Insert paste (already in the tree via the clipboard plugin).

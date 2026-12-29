@@ -31,6 +31,8 @@ mod primary_selection;
 mod private_files;
 #[cfg(test)]
 mod random_test_data;
+#[cfg(target_os = "macos")]
+mod release;
 mod renamed;
 #[cfg(target_os = "macos")]
 mod reopen;

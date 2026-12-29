@@ -95,6 +95,29 @@ mod tests {
         assert_eq!(calls(folder.path()), ["-g a b", "-g a b"]);
     }
 
+    /// The process that Claude talks to may outlive an update.
+    #[test]
+    fn a_process_for_another_program_is_not_parrot() {
+        for argument in ["--mcp", "--transcribe-worker"] {
+            let folder = tempfile::tempdir().unwrap();
+            let (app, opener) = app_and_opener(folder.path(), 8, 0);
+            let program = app.join("Contents/MacOS/Helper");
+            std::os::unix::fs::symlink("/bin/sh", &program).unwrap();
+            // Waits for its input until this test ends it.
+            let mut helper = Command::new(&program)
+                .args(["-c", "read line", argument])
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut script = watch(gone(), &app, &opener, &["-g".into()]).unwrap();
+            assert!(script.wait().unwrap().success(), "{argument}");
+            assert_eq!(calls(folder.path()), ["-g"], "{argument}");
+            assert!(helper.try_wait().unwrap().is_none());
+            helper.kill().unwrap();
+            helper.wait().unwrap();
+        }
+    }
+
     #[test]
     fn opens_again_if_it_quits_right_away() {
         let folder = tempfile::tempdir().unwrap();
