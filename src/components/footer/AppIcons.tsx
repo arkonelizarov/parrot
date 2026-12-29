@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   Bot,
   BotOff,
@@ -32,26 +32,31 @@ const IconButton: React.FC<{
   on?: boolean;
   disabled?: boolean;
   children: React.ReactNode;
-}> = ({ name, tip, onClick, on, disabled, children }) => (
-  <button
-    type="button"
-    aria-label={name}
-    aria-pressed={on}
-    onClick={onClick}
-    disabled={disabled}
-    className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
-      on ? "text-logo-primary" : "text-ink-2 hover:text-text"
-    }`}
-  >
-    {children}
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden whitespace-nowrap rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md group-hover:block group-focus-visible:block"
+}> = ({ name, tip, onClick, on, disabled, children }) => {
+  const tipId = useId();
+  return (
+    <button
+      type="button"
+      aria-label={name}
+      aria-pressed={on}
+      aria-describedby={tipId}
+      onClick={onClick}
+      disabled={disabled}
+      className={`group relative cursor-pointer rounded-md p-[5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-logo-primary ${
+        on ? "text-logo-primary" : "text-ink-2 hover:text-text"
+      }`}
     >
-      {tip}
-    </span>
-  </button>
-);
+      {children}
+      <span
+        id={tipId}
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-full end-0 z-50 mb-[4px] hidden w-max max-w-[260px] text-start rounded-[6px] border border-line bg-card px-[8px] py-[3px] text-xs text-text shadow-md group-hover:block group-focus-visible:block"
+      >
+        {tip}
+      </span>
+    </button>
+  );
+};
 
 /** Claude access, Auto-launch, Auto-update and Quit, the same in every Superdone app. */
 export const AppIcons: React.FC = () => {

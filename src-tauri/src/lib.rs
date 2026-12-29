@@ -262,6 +262,10 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             let _ = main_window.center();
         }
     }
+    let settings = settings::get_settings(app);
+    if settings.claude_access && settings.claude_to_connect {
+        let _ = utils::make_room_for_strip(&main_window, true);
+    }
 
     // Disable WebView2 browser accelerators (F5, F6, Ctrl+F, F12, ...).
     // A settings window has no use for them, and pressing F6 while

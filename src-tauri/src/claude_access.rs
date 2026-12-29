@@ -7,10 +7,11 @@
 
 use std::path::Path;
 
-use tauri::AppHandle;
+use log::warn;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::settings;
+use crate::{settings, utils};
 
 /// How to connect Claude, step by step.
 const HELP: &str = "https://superdone.co/parrot#claude";
@@ -38,8 +39,10 @@ pub fn change_claude_access_setting(app: AppHandle, enabled: bool) -> Result<(),
         claude_to_connect: enabled,
         ..before.clone()
     };
+    let was_there = before.claude_access && before.claude_to_connect;
     settings::write_settings(&app, after);
     if settings::are_saved(&app) {
+        show_strip(&app, was_there, enabled);
         return Ok(());
     }
     settings::write_settings(&app, before);
@@ -54,9 +57,23 @@ pub fn show_how_to_connect_claude(app: AppHandle) -> Result<(), String> {
         .open_url(HELP, None::<&str>)
         .map_err(|e| e.to_string())?;
     let mut settings = settings::get_settings(&app);
+    let was_there = settings.claude_access && settings.claude_to_connect;
     settings.claude_to_connect = false;
     settings::write_settings(&app, settings);
+    show_strip(&app, was_there, false);
     Ok(())
+}
+
+/// The window says that Claude has to be connected, and is higher meanwhile.
+fn show_strip(app: &AppHandle, was_there: bool, is_there: bool) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if was_there != is_there {
+        if let Err(e) = utils::make_room_for_strip(&window, is_there) {
+            warn!("Could not change the height of the window: {e}");
+        }
+    }
 }
 
 #[cfg(test)]

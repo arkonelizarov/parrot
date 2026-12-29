@@ -153,8 +153,9 @@ test("turns Claude access on and says how to connect Claude", async ({
 }) => {
   await open(page);
   const access = page.getByRole("button", { name: "Claude access" });
-  const next = page.getByText("Now connect Claude to Parrot");
+  const next = page.getByText("Now connect Claude.");
   await expect(access).toHaveAttribute("aria-pressed", "false");
+  await expect(access).toHaveAccessibleDescription(/go to its AI service/);
   await expect(next).toBeHidden();
   /** What Rust saves. */
   const save = (on: boolean, connect: boolean) =>
@@ -176,7 +177,6 @@ test("turns Claude access on and says how to connect Claude", async ({
   await access.click();
   await expect(access).toHaveAttribute("aria-pressed", "true");
   await expect(next).toBeVisible();
-  await expect(page.getByText("goes to its AI service")).toBeVisible();
 
   await save(true, false);
   await page.getByRole("button", { name: "Show How" }).click();
@@ -200,7 +200,7 @@ test("how to connect Claude is there again when the window opens", async ({
     },
     show_how_to_connect_claude: { refused: "No browser" },
   });
-  const next = page.getByText("Now connect Claude to Parrot");
+  const next = page.getByText("Now connect Claude.");
   await expect(next).toBeVisible();
   // It stays if the help can't be opened.
   await page.getByRole("button", { name: "Show How" }).click();

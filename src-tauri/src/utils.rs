@@ -25,6 +25,46 @@ pub fn redact_text(text: &str) -> &str {
 /// Main window's opening and minimum page size, in logical pixels.
 pub const MAIN_WINDOW_SIZE: (f64, f64) = (480.0, 638.0);
 
+/// What `ConnectClaude.tsx` takes above the icons, in logical pixels. The window is as
+/// much higher while it's there, so that it covers nothing.
+pub const CONNECT_STRIP: f64 = 46.0;
+
+/// Makes room for the strip in the open window, or takes it back. It stays on the screen,
+/// and on one that is too small the page scrolls instead.
+pub fn make_room_for_strip(window: &tauri::WebviewWindow, is_there: bool) -> tauri::Result<()> {
+    if window.is_fullscreen()? || window.is_maximized()? {
+        return Ok(());
+    }
+    let scale = window.scale_factor()?;
+    let size = window.inner_size()?.to_logical::<f64>(scale);
+    #[cfg(target_os = "macos")]
+    let least = MAIN_WINDOW_SIZE.1 + measure_title_bar(window);
+    #[cfg(not(target_os = "macos"))]
+    let least = MAIN_WINDOW_SIZE.1;
+    if !is_there {
+        let height = (size.height - CONNECT_STRIP).max(least);
+        return window.set_size(tauri::LogicalSize::new(size.width, height));
+    }
+    if let Some(monitor) = window.current_monitor()? {
+        let area = monitor.work_area();
+        let top = window.outer_position()?;
+        let more = (CONNECT_STRIP * scale).round() as i32;
+        let bottom = top.y + window.outer_size()?.height as i32 + more;
+        let below = bottom - (area.position.y + area.size.height as i32);
+        if below > 0 {
+            let y = top.y - below;
+            if y < area.position.y {
+                return Ok(());
+            }
+            window.set_position(tauri::PhysicalPosition::new(top.x, y))?;
+        }
+    }
+    window.set_size(tauri::LogicalSize::new(
+        size.width,
+        size.height + CONNECT_STRIP,
+    ))
+}
+
 /// Title bar height in logical pixels (macOS draws it inside the inner size).
 /// Call on the main thread.
 #[cfg(target_os = "macos")]
