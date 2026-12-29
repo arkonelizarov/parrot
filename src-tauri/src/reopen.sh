@@ -4,10 +4,11 @@
 old=$1 app=$2 opener=$3
 shift 3
 
-# Parrot itself, not the part of it that transcribes.
+# Parrot itself, not one of its processes that only work for another program: the one
+# that transcribes, and the one that Claude starts.
 runs() {
   /bin/ps -xww -o command= | PROGRAM="$app/Contents/MacOS/" /usr/bin/awk '
-    index($0, ENVIRON["PROGRAM"]) == 1 && !/ --transcribe-worker/ { found = 1 }
+    index($0, ENVIRON["PROGRAM"]) == 1 && !/ --(transcribe-worker|mcp)( |$)/ { found = 1 }
     END { exit !found }'
 }
 

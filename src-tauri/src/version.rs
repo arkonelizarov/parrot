@@ -5,6 +5,9 @@
 
 use tauri::AppHandle;
 
+#[cfg(target_os = "macos")]
+use crate::updates::bundle_of;
+
 /// "1.0.2 (12)", or only the version where there is no build.
 pub fn label(version: &str, build: Option<u64>) -> String {
     match build {
@@ -25,11 +28,24 @@ pub fn installed_build(app: &AppHandle) -> Option<u64> {
     #[cfg(target_os = "macos")]
     if let Some(on_disk) = std::env::current_exe()
         .ok()
-        .and_then(|binary| build_of(crate::updates::bundle_of(&binary)?))
+        .and_then(|binary| build_of(bundle_of(&binary)?))
     {
         return Some(on_disk);
     }
     build(app)
+}
+
+/// The version on the disk, which is what an update would replace.
+#[cfg(target_os = "macos")]
+pub fn installed(app: &AppHandle) -> crate::release::Installed {
+    let on_disk = std::env::current_exe()
+        .ok()
+        .and_then(|binary| plist_value(bundle_of(&binary)?, "CFBundleShortVersionString").ok())
+        .filter(|version| !version.is_empty());
+    crate::release::Installed {
+        version: on_disk.unwrap_or_else(|| app.package_info().version.to_string()),
+        build: installed_build(app),
+    }
 }
 
 /// The build in the Info.plist of `app`, read anew every time.

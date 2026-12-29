@@ -15,7 +15,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
 - The text shows up on the overlay while you speak.
-- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. `latest.json` is the one answer read without a limit on its size, because the updater plugin has no setting for one. It comes only from GitHub over HTTPS and has 30 seconds, and the archive it names is checked on its own. The Update button is there only where macOS doesn't let Parrot replace itself.
+- Updates come from Parrot's own releases on GitHub. Parrot checks `latest.json` there every hour and installs a newer version by itself while nobody is dictating and no window is in use: each is closed or hasn't been touched for five minutes, and nothing typed is left unsaved (`src-tauri/src/updates.rs`). With Auto-update off it doesn't contact GitHub. The new app is unpacked and checked aside, on the same disk, and then changes places with the old one in one step, so a failure at any moment leaves a whole Parrot (`src-tauri/src/release.rs`). The Update button is there only where macOS doesn't let Parrot replace itself. Installing then takes the password of the Mac, which the updater plugin asks for. The plugin reads `latest.json` without a limit on its size, because it has no setting for one, but only from GitHub over HTTPS and for up to 30 seconds.
 
 ## Architecture
 
@@ -35,7 +35,7 @@ flowchart LR
   models[Models] <--> hf[(Hugging Face or mirror)]
 ```
 
-**Parts.** The windows are a web page in `src/`, and the one under the menu bar icon is Swift (`src-tauri/swift/menu_window.swift`). Everything else is Rust in `src-tauri/src/`: `actions.rs` takes a dictation from the shortcut to the pasted text, `managers/` hold the microphone, the models, the recognition and the history, and `updates.rs` the updates. As in Handy, the managers know Tauri, so the core can't run without it.
+**Parts.** The windows are a web page in `src/`, and the one under the menu bar icon is Swift (`src-tauri/swift/menu_window.swift`). Everything else is Rust in `src-tauri/src/`: `actions.rs` takes a dictation from the shortcut to the pasted text, `managers/` hold the microphone, the models, the recognition and the history. `updates.rs` decides when to update, and `release.rs` does it, without Tauri. As in Handy, the managers know Tauri, so the core can't run without it.
 
 **Processes.**
 
@@ -61,7 +61,7 @@ Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The
 
 **Trust boundaries.** Where data from outside comes in, and what checks it:
 
-- An update: its signature, developer, version and contents, in `updates.rs`.
+- An update: its signature, developer, version and contents, in `release.rs`.
 - A model: its SHA-256, in `managers/model/checked.rs`.
 - An answer from the AI: read up to a limit in `llm_client.rs`, and pasted only if it has the shape it was asked for, cleaned of hidden and control characters, in `actions.rs`.
 - A call from a window: `capabilities/` lists the commands each one may use.
