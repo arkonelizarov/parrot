@@ -48,6 +48,25 @@ pub fn installed(app: &AppHandle) -> crate::release::Installed {
     }
 }
 
+/// This program, however old the app on the disk has become.
+#[cfg(target_os = "macos")]
+pub fn own() -> crate::release::Installed {
+    let source = crate::release::source();
+    crate::release::Installed {
+        version: source.version.clone(),
+        build: parse_build(Some(&source.build)),
+    }
+}
+
+/// The app in `bundle`, read anew every time.
+#[cfg(target_os = "macos")]
+pub fn on_disk(bundle: &std::path::Path) -> crate::release::Installed {
+    crate::release::Installed {
+        version: plist_value(bundle, "CFBundleShortVersionString").unwrap_or_default(),
+        build: build_of(bundle),
+    }
+}
+
 /// The build in the Info.plist of `app`, read anew every time.
 #[cfg(target_os = "macos")]
 fn build_of(app: &std::path::Path) -> Option<u64> {

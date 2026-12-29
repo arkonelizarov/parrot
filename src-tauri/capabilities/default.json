@@ -126,6 +126,8 @@
     "allow-delete-all-history",
     "allow-get-history-stats",
     "allow-change-keep-recordings-setting",
+    "allow-change-claude-access-setting",
+    "allow-show-how-to-connect-claude",
     "allow-update-recording-retention-period",
     "allow-get-active-notices",
     "allow-dismiss-notice"

@@ -1,4 +1,6 @@
 mod actions;
+#[cfg(target_os = "macos")]
+mod app_lock;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod apple_intelligence;
 mod audio_feedback;
@@ -6,6 +8,7 @@ pub mod audio_toolkit;
 mod autostart;
 mod catalog;
 mod chinese_script;
+mod claude_access;
 pub mod cli;
 mod clipboard;
 mod commands;
@@ -19,6 +22,8 @@ mod llm_client;
 #[cfg(target_os = "macos")]
 mod log_file;
 mod managers;
+#[cfg(target_os = "macos")]
+pub mod mcp;
 mod memory;
 #[cfg(target_os = "macos")]
 mod menu_window;
@@ -47,6 +52,7 @@ mod system_languages;
 mod transcription_coordinator;
 mod tray;
 mod tray_i18n;
+mod update_request;
 mod updates;
 mod utils;
 mod version;
@@ -930,6 +936,8 @@ pub fn run(mut cli_args: CliArgs) {
             commands::history::get_history_stats,
             commands::history::update_recording_retention_period,
             commands::history::change_keep_recordings_setting,
+            claude_access::change_claude_access_setting,
+            claude_access::show_how_to_connect_claude,
             notices::get_active_notices,
             notices::dismiss_notice,
             notices::dismiss_overlay_notice,
@@ -1136,6 +1144,9 @@ pub fn run(mut cli_args: CliArgs) {
                 });
                 return Ok(());
             }
+
+            #[cfg(target_os = "macos")]
+            app_lock::hold(app.handle());
 
             // Start quietly at login: nobody asked for the window.
             #[cfg(target_os = "macos")]

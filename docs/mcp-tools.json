@@ -1,0 +1,145 @@
+[
+  {
+    "name": "add_word",
+    "title": "Add a word to the dictionary",
+    "description": "Teaches dictation a word or a name by adding it to Parrot's dictionary, so that it is written right from the next time. Parrot already recognizes what sounds like the word. For anything else it gets wrong, pass that text in heard. If the word is already there, its spelling stays and heard is added to it. Nothing is ever removed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "word": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "The word exactly as it should be written, such as Kubernetes."
+        },
+        "heard": {
+          "type": "array",
+          "maxItems": 30,
+          "items": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "description": "What dictation wrote instead of the word. No commas."
+        }
+      },
+      "required": ["word"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_words",
+    "title": "List the dictionary",
+    "description": "Lists the words and names that dictation was taught, and what each is also heard as. If more is true, call again with next to get the rest. Changes nothing.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 100,
+          "description": "How many to return at most."
+        },
+        "next": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "next from the last answer."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "find_dictations",
+    "title": "Find what you dictated",
+    "description": "Finds what the person said by dictation on this Mac, such as yesterday or about some topic, newest first. Name a period (day, or from and to), words to look for, or both. text is what Parrot put out. spoken is there only if AI rewrote the text, and is what was said. If more is true, call again with next to get the rest. Times are local to this Mac.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string",
+          "enum": ["today", "yesterday"],
+          "description": "A whole day. Not together with from or to."
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "The beginning: 2026-12-28 or 2026-12-28T14:30."
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "The end: 2026-12-28 for that whole day too, or 2026-12-28T14:30. Without it, until now."
+        },
+        "words": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Only dictations that have all these words, in any order and any case."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20,
+          "description": "How many to return at most."
+        },
+        "next": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "next from the last answer, which has the period in it. Pass the same words again, but no period."
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "check_for_update",
+    "title": "Check for an update",
+    "description": "Looks on GitHub for a newer Parrot and installs nothing. state is up_to_date, available or failed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "update",
+    "title": "Update Parrot",
+    "description": "Installs the latest Parrot from GitHub, after checking that it comes from Parrot's developer. An open Parrot restarts by itself once nobody is using it. state is installed, up_to_date, waiting (see reason, and call again later) or failed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  }
+]

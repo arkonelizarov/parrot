@@ -24,11 +24,13 @@ You see your words while you speak, and the last text stays on the clipboard. If
 
 **Dictionary** is for the names that dictation gets wrong: a colleague, a product, a service at work. Add one the way it's written, and Parrot writes it like that from the next dictation, even if it heard it in Russian letters. If it still gets one wrong, right-click the word in History and type the right one. A common word that sounds the same is replaced too.
 
+**Claude access** lets Claude on your Mac find what you said yesterday and add a word to your dictionary. It is off until you turn it on.
+
 **History** keeps your texts and recordings on your Mac, so you can play or copy them. Right-click one to delete it, or switch **Voice recordings** off to keep only the texts. Then, if the recognition fails, there is no recording to go back to. The last three texts are also in the menu bar.
 
 ## Private by design
 
-Your voice never leaves your Mac: speech is recognized on it, even offline. The two AI shortcuts send only the recognized text, to the AI service you choose, with your own API key. The key is kept in the macOS Keychain. Every release passes its tests and a separate security review before it reaches you.
+Your voice never leaves your Mac: speech is recognized on it, even offline. The two AI shortcuts send only the recognized text, to the AI service you choose, with your own API key. If you turn on Claude access, Claude can also read your dictated texts. The key is kept in the macOS Keychain. Every release passes its tests and a separate security review before it reaches you.
 
 ## Get started
 
@@ -39,9 +41,31 @@ Your voice never leaves your Mac: speech is recognized on it, even offline. The 
 
 You can change every shortcut, and the prompt behind each AI one. Parrot needs a Mac with Apple silicon and macOS 14 or later.
 
+## Use with Claude
+
+Claude on your Mac can find what you dictated, read your dictionary and add words to it, and update Parrot.
+
+1. In Parrot, turn on **Claude access**, the robot at the bottom of the window.
+2. Connect Claude. For Claude Code, run this command:
+
+   ```bash
+   claude mcp add --scope user parrot -- /Applications/Parrot.app/Contents/MacOS/Parrot --mcp
+   ```
+
+   For the Claude app, and if Claude doesn't find Parrot, see [how to connect Claude](https://superdone.co/parrot#claude).
+
+3. Start a new session and ask, for example:
+   - “What did I dictate yesterday about the release?”
+   - “Add Siobhan to my dictation dictionary, it hears her as Shivon.”
+   - “Is there an update for Parrot? Install it.”
+
+What Claude reads goes to the AI service it uses. It gets the time and the text of the dictations it looks for and the words in your dictionary, but no recordings, and it can't delete anything. Claude can make a mistake or follow a text on some web page, so let it keep asking you before it changes the dictionary or updates Parrot. While Claude access is on, other programs on your Mac can use it in the same way; turn it off when you don't need it.
+
+After an update, Claude may ask you to reconnect: type `/mcp`, choose **parrot**, then **Reconnect**. To disconnect it for good, run `claude mcp remove parrot`.
+
 ## Update
 
-Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and nobody has touched its window for five minutes. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot doesn't contact GitHub at all. Your settings, history and permissions stay.
+Parrot updates itself. It looks for a new version every hour and installs it while you aren't dictating and nobody has touched its window for five minutes. To get it right away, switch **Auto-update** off and on again. While it is off, Parrot contacts GitHub only if you ask Claude to update it. Your settings, history and permissions stay.
 
 Up to 0.3.1, macOS knew Parrot by its first name, Say. After the update to 0.4.0 it asks you to allow Microphone and Accessibility once more, and may ask for your Mac's password to hand over the AI key. If Login Items in System Settings still lists Say, remove it there.
 
@@ -53,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/arkonelizarov/parrot/main/scripts/u
 
 ## Remove
 
-Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, quit Parrot and move it to the Trash. To remove what it kept as well, delete these folders:
+Choose **Remove key** in Parrot if you added one, switch **Auto-launch** off, quit Parrot and move it to the Trash. If you connected Claude, run `claude mcp remove parrot`. To remove what it kept as well, delete these folders:
 
 - `~/Library/Application Support/co.superdone.parrot`: your settings, texts and recordings
 - `~/.cache/huggingface/hub/models--handy-computer--…`: the speech models

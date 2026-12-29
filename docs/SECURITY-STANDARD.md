@@ -52,6 +52,27 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 - 3.13. Control characters are removed from the answer. Return is not pressed unless the person has turned that on.
 - 3.14. A failure of the AI does not lose the dictation.
 
+### Claude
+
+- 3.24. Claude can use Parrot only while Claude access is on. It is off at first and after the settings were damaged, only the person turns it on, and it is read anew before every call.
+- 3.25. Claude gets the time and the texts of the dictations it looks for, and the words of the dictionary. It gets no recordings, file names, prompts or keys, and it can't delete or change a dictation.
+- 3.26. Claude can add a word, or what a word is heard as. It can't remove one or change how it is written.
+- 3.27. Claude can ask for an update, but not for which one or from where. The update passes the same checks as any other.
+- 3.28. What a tool returns is marked as data and not as an instruction, and control and invisible characters are removed from it.
+- 3.29. Parrot opens no port for Claude, and nothing Claude asks or gets is written to the log.
+
+The tools, all of them in [mcp-tools.json](mcp-tools.json):
+
+| Tool               | The worst it can do                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------- |
+| `add_word`         | Add a wrong word, which then replaces what sounds like it. The person removes it in the window.   |
+| `list_words`       | Give away the names in the dictionary to the AI service the assistant uses.                       |
+| `find_dictations`  | Give away what was dictated, passwords said aloud included, to the AI service the assistant uses. |
+| `check_for_update` | Ask GitHub once a minute.                                                                         |
+| `update`           | Install Parrot's newest release at a time the person didn't choose.                               |
+
+Claude access is an ordinary setting in `settings_store.json`. A program that can change that file already runs as the same user and can read the dictations next to it without Parrot, so it would gain nothing by turning the setting on.
+
 ### Typing into other apps
 
 - 3.15. Accessibility is used only to paste the text and for Parrot's own shortcuts.
@@ -89,12 +110,15 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 
 - 6.1. Hugging Face and a mirror of the models: the speech model.
 - 6.2. The AI service the person chose: only for the two AI shortcuts and to check the key.
+- 6.3. With Auto-update off, GitHub only when the person asks Claude to check for an update or to install one.
 
 ## 7. What this does not protect from
 
 - 7.1. The AI service sees the text it is sent. That service's own rules apply to it.
 - 7.2. Other programs can read the clipboard, and with it the last text if Copy last text is on.
 - 7.3. A program that already runs under the same user can change what Parrot stores. The list of checked models is next to the models and tells a file by its size and time, so it guards against a wrong file, not against such a program.
+- 7.4. What Claude reads goes to the AI service it uses. Claude can make a mistake or follow a text from elsewhere, so it should keep asking before it changes something.
+- 7.5. While Claude access is on, other programs of the same user can use it in the same way.
 
 ## 8. Checklist
 
@@ -104,3 +128,4 @@ The rules Parrot is built and reviewed by, on a Mac. Short version: [SECURITY-ST
 - [ ] 8.4. A model that does not match its SHA-256 is not loaded.
 - [ ] 8.5. A new command is given only to the window that needs it.
 - [ ] 8.6. Control characters in an answer from the AI do no harm.
+- [ ] 8.7. With Claude access off, no tool does or reads anything.

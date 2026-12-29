@@ -627,7 +627,7 @@ pub fn change_auto_update_setting(app: AppHandle, enabled: bool) -> Result<(), S
     if enabled {
         crate::updates::check_now(&app);
     } else {
-        crate::updates::turned_off(&app);
+        crate::updates::turn_off(&app);
     }
     tray::update_tray_menu(&app);
 

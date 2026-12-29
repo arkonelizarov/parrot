@@ -863,6 +863,28 @@ async changeKeepRecordingsSetting(enabled: boolean) : Promise<Result<null, strin
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Fails if it isn't in the file: what the window shows is what Claude goes by.
+ */
+async changeClaudeAccessSetting(enabled: boolean) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_claude_access_setting", { enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Opens the help on how to connect Claude. The window can't choose the address.
+ */
+async showHowToConnectClaude() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("show_how_to_connect_claude") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async updateRecordingRetentionPeriod(period: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("update_recording_retention_period", { period }) };
@@ -964,7 +986,15 @@ autostart_in_disk_image?: boolean | null; update_checks_enabled?: boolean;
 /**
  * Install a new release without being asked. Off, Parrot only offers it.
  */
-auto_update?: boolean; show_whats_new_on_update?: boolean; 
+auto_update?: boolean; 
+/**
+ * Whether Claude may use Parrot, see `claude_access.rs`.
+ */
+claude_access?: boolean; 
+/**
+ * Whether the window still says that Claude has to be connected.
+ */
+claude_to_connect?: boolean; show_whats_new_on_update?: boolean; 
 /**
  * The app version whose What's New the user has already seen. Fresh installs
  * default to the current version (nothing is "new" to them). Existing users

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
+  Bot,
+  BotOff,
   CircleOff,
   CirclePlay,
   CloudCheck,
@@ -7,6 +9,7 @@ import {
   Power,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { platform } from "@tauri-apps/plugin-os";
 import { commands, type UpdateStage } from "@/bindings";
 import { useSettings } from "@/hooks/useSettings";
 import { useUpdateStatus } from "@/hooks/useUpdateStatus";
@@ -50,11 +53,13 @@ const IconButton: React.FC<{
   </button>
 );
 
-/** Auto-launch, Auto-update and Quit, the same in every Superdone app. */
+/** Claude access, Auto-launch, Auto-update and Quit, the same in every Superdone app. */
 export const AppIcons: React.FC = () => {
   const { t } = useTranslation();
-  const { getSetting, updateSetting, isUpdating } = useSettings();
+  const { getSetting, updateSetting, isUpdating, refreshSettings } =
+    useSettings();
   const [version, setVersion] = useState("");
+  const claude = getSetting("claude_access") ?? false;
   const launch = getSetting("autostart_enabled") ?? false;
   const update = getSetting("auto_update") ?? false;
   const status = useUpdateStatus();
@@ -70,8 +75,25 @@ export const AppIcons: React.FC = () => {
       .catch((e) => console.warn("Failed to read the version:", e));
   }, []);
 
+  const changeClaude = async () => {
+    await updateSetting("claude_access", !claude);
+    // Turning it on also brings up how to connect Claude.
+    await refreshSettings();
+  };
+
   return (
     <div className="-me-[5px] flex items-center gap-[6px]">
+      {platform() === "macos" && (
+        <IconButton
+          name={t("app.claudeAccess")}
+          tip={t(claude ? "app.claudeAccessOn" : "app.claudeAccessOff")}
+          on={claude}
+          disabled={isUpdating("claude_access")}
+          onClick={() => void changeClaude()}
+        >
+          {claude ? <Bot size={18} /> : <BotOff size={18} />}
+        </IconButton>
+      )}
       <IconButton
         name={t("app.autoLaunch")}
         tip={t(launch ? "app.autoLaunchOn" : "app.autoLaunchOff")}

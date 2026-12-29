@@ -148,6 +148,77 @@ test("a refused setting goes back and says so", async ({ page }) => {
   await expect(recordings).toBeChecked();
 });
 
+test("turns Claude access on and says how to connect Claude", async ({
+  page,
+}) => {
+  await open(page);
+  const access = page.getByRole("button", { name: "Claude access" });
+  const next = page.getByText("Now connect Claude to Parrot");
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  await expect(next).toBeHidden();
+  /** What Rust saves. */
+  const save = (on: boolean, connect: boolean) =>
+    page.evaluate(
+      ([on, connect]) => {
+        const { answers } = window as unknown as {
+          answers: { get_app_settings: Record<string, unknown> };
+        };
+        answers.get_app_settings = {
+          ...answers.get_app_settings,
+          claude_access: on,
+          claude_to_connect: connect,
+        };
+      },
+      [on, connect],
+    );
+
+  await save(true, true);
+  await access.click();
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toBeVisible();
+  await expect(page.getByText("goes to its AI service")).toBeVisible();
+
+  await save(true, false);
+  await page.getByRole("button", { name: "Show How" }).click();
+  await expect(next).toBeHidden();
+  await expect(access).toHaveAttribute("aria-pressed", "true");
+  expect(await calls(page, "show_how_to_connect_claude")).toBe(1);
+
+  await save(false, false);
+  await access.click();
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+});
+
+test("how to connect Claude is there again when the window opens", async ({
+  page,
+}) => {
+  await open(page, {
+    get_app_settings: {
+      ...SETTINGS,
+      claude_access: true,
+      claude_to_connect: true,
+    },
+    show_how_to_connect_claude: { refused: "No browser" },
+  });
+  const next = page.getByText("Now connect Claude to Parrot");
+  await expect(next).toBeVisible();
+  // It stays if the help can't be opened.
+  await page.getByRole("button", { name: "Show How" }).click();
+  await expect(page.getByText("No browser").first()).toBeVisible();
+  await expect(next).toBeVisible();
+});
+
+test("Claude access that can't be saved stays off", async ({ page }) => {
+  await open(page, {
+    change_claude_access_setting: { refused: "The disk is full" },
+  });
+  const access = page.getByRole("button", { name: "Claude access" });
+  await access.click();
+  await expect(page.getByText("The disk is full").first()).toBeVisible();
+  await expect(access).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Now connect Claude")).toBeHidden();
+});
+
 test("says that macOS has to allow Auto-launch", async ({ page }) => {
   await open(page, {
     change_autostart_setting: { refused: "needs-approval" },
