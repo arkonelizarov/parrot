@@ -4,7 +4,7 @@
 
 # Parrot
 
-**The dictation app that lets you swear at Claude without limits. For the Mac, in Russian and English.**
+**Dictation for the Mac, in Russian and English.**
 
 Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk, and the text appears where your cursor is. Speech is recognized on the Mac itself.
 
@@ -17,7 +17,7 @@ Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk,
 ## What it does
 
 - **Dictate.** Types what you said. Mix Russian and English as you like, there is nothing to switch.
-- **Instruction for AI.** Turns loose speech into a clear task: no filler, no swearing, nothing lost. It also tells the AI how irritated you are.
+- **Instruction for AI.** Turns loose speech into a clear task: no filler, nothing lost. It also tells the AI if you are unhappy with the last result.
 - **Translate to English.** Say it in Russian, get well-structured, natural English.
 
 You see your words while you speak, and the last text stays on the clipboard. If the AI doesn't answer, Parrot pastes what you said and tells you why.

@@ -10,7 +10,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.
 - Its own sounds when recording starts and ends.
 - Its own name, icon and identifier (`co.superdone.parrot`), so it installs next to Handy with separate settings. The app was called Say up to 0.1.6: the identifier kept that name up to 0.3.1. The first start of a newer version takes over the old one's data (`src-tauri/src/renamed.rs`), and 0.3.1 is the only old version that accepts an update with the new identifier. Copies up to 0.1.6 look for updates at the old address, `github.com/arkonelizarov/say`, which GitHub redirects as long as no new repository takes that name.
-- Three shortcuts: your words as said, an instruction for an AI assistant (a clear task, no filler or swearing, with your irritation rated), and structured English.
+- Three shortcuts: your words as said, an instruction for an AI assistant (a clear task without filler, with how unhappy you are rated), and structured English.
 - What you said stays on the clipboard, so you can paste it again.
 - The settings file is written in one step, and a damaged one is kept (`src-tauri/src/settings_file.rs`). Handy uses `tauri-plugin-store`.
 - A speech model from the catalog is compared with its SHA-256 before its first use, wherever the file came from (`src-tauri/src/managers/model/checked.rs`).
