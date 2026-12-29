@@ -7,8 +7,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use icu_normalizer::ComposingNormalizerBorrowed;
 use serde::{Deserialize, Serialize};
 use specta::Type;
+
+use crate::actions::strip_invisible_chars;
 
 const MAX_WORDS: usize = 500;
 const MAX_HEARD: usize = 30;
@@ -45,6 +48,10 @@ pub fn tidy(words: Vec<DictionaryWord>) -> Result<Vec<DictionaryWord>, String> {
             });
         for phrase in heard {
             let phrase = tidy_phrase(&phrase)?;
+            // The window separates them with commas.
+            if phrase.contains(',') {
+                return Err("comma".into());
+            }
             let known = &mut tidied[at].heard;
             if !tokens(&phrase).is_empty()
                 && !known
@@ -66,14 +73,108 @@ pub fn tidy(words: Vec<DictionaryWord>) -> Result<Vec<DictionaryWord>, String> {
 
 fn tidy_phrase(phrase: &str) -> Result<String, String> {
     let phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    // One way to write "й", or the same word would be there twice.
+    let phrase = ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&phrase)
+        .into_owned();
     if phrase.chars().count() > MAX_CHARS {
         return Err("too-long".into());
     }
     // The engine refuses a whole dictation over a word like "<unk>".
-    if phrase.contains(['<', '>', '[', ']']) || phrase.chars().any(char::is_control) {
+    if phrase.contains(['<', '>', '[', ']']) || strip_invisible_chars(&phrase) != phrase {
         return Err("not-a-word".into());
     }
     Ok(phrase)
+}
+
+/// What can be used of `words` from a file, which may have been changed by hand.
+pub fn usable(words: Vec<DictionaryWord>) -> Vec<DictionaryWord> {
+    let mut usable = Vec::new();
+    for DictionaryWord { word, heard } in words {
+        usable.push(DictionaryWord {
+            word: word.clone(),
+            heard: Vec::new(),
+        });
+        // Each on its own, so that a bad one takes nothing else with it.
+        let alone = heard.into_iter().map(|phrase| DictionaryWord {
+            word: word.clone(),
+            heard: vec![phrase],
+        });
+        usable.extend(alone.take(MAX_HEARD));
+    }
+    usable.retain(|entry| tidy(vec![entry.clone()]).is_ok());
+    let mut usable = usable.into_iter().fold(
+        (Vec::new(), HashMap::new()),
+        |(mut words, mut places): (Vec<DictionaryWord>, HashMap<String, usize>), entry| {
+            let at = *places.entry(entry.word.to_lowercase()).or_insert_with(|| {
+                words.push(DictionaryWord {
+                    word: entry.word.clone(),
+                    heard: Vec::new(),
+                });
+                words.len() - 1
+            });
+            if words[at].heard.len() < MAX_HEARD {
+                words[at].heard.extend(entry.heard);
+            }
+            (words, places)
+        },
+    );
+    usable.0.truncate(MAX_WORDS);
+    tidy(usable.0).unwrap_or_default()
+}
+
+/// Puts a word first, or adds to a known one what it's also heard as and writes it the
+/// new way.
+pub fn add(words: &mut Vec<DictionaryWord>, entry: DictionaryWord) -> Result<(), String> {
+    let mut entry = tidy_one(entry)?;
+    if let Some(at) = position(words, &entry.word) {
+        let mut heard = words.remove(at).heard;
+        heard.append(&mut entry.heard);
+        entry.heard = heard;
+    }
+    words.insert(0, entry);
+    Ok(())
+}
+
+/// Makes the change from `before` to `after`, and leaves alone what was added to the
+/// word meanwhile. If the word is gone, it's added again.
+pub fn change(
+    words: &mut Vec<DictionaryWord>,
+    before: &DictionaryWord,
+    after: DictionaryWord,
+) -> Result<(), String> {
+    let after = tidy_one(after)?;
+    let Some(at) = position(words, &before.word) else {
+        return add(words, after);
+    };
+    let entry = &mut words[at];
+    entry
+        .heard
+        .retain(|phrase| after.heard.contains(phrase) || !before.heard.contains(phrase));
+    for phrase in after.heard {
+        if !before.heard.contains(&phrase) {
+            entry.heard.push(phrase);
+        }
+    }
+    entry.word = after.word;
+    Ok(())
+}
+
+pub fn remove(words: &mut Vec<DictionaryWord>, word: &str) {
+    if let Some(at) = position(words, word) {
+        words.remove(at);
+    }
+}
+
+fn position(words: &[DictionaryWord], word: &str) -> Option<usize> {
+    let word = word.to_lowercase();
+    words
+        .iter()
+        .position(|entry| entry.word.to_lowercase() == word)
+}
+
+fn tidy_one(entry: DictionaryWord) -> Result<DictionaryWord, String> {
+    tidy(vec![entry])?.pop().ok_or("not-a-word".into())
 }
 
 /// `text` with everything that was meant as one of `words` written like it.
@@ -914,6 +1015,67 @@ mod tests {
             .map(|n| word(&format!("w{n}"), &[]))
             .collect();
         assert!(tidy(many).is_err());
+    }
+
+    #[test]
+    fn hidden_characters_and_commas_are_refused() {
+        assert_eq!(tidy(vec![word("Voyk", &["вои\u{306}к", "войк"])]), {
+            Ok(vec![word("Voyk", &["войк"])])
+        });
+        for hidden in ["Vo\u{200b}yk", "Vo\u{202e}yk", "Voyk\u{feff}", "Vo\u{7}yk"] {
+            assert_eq!(tidy(vec![word(hidden, &[])]), Err("not-a-word".into()));
+        }
+        assert!(tidy(vec![word("Voyk, Inc.", &["вой, инк"])]).is_err());
+        assert!(tidy(vec![word("Voyk, Inc.", &["вой инк"])]).is_ok());
+    }
+
+    #[test]
+    fn one_bad_word_in_a_file_takes_no_other_with_it() {
+        let found = usable(vec![
+            word("Voyk", &["воин", "<unk>", "вой, ка", "вой"]),
+            word("<unk>", &["x"]),
+            word("voyk", &["войка"]),
+        ]);
+        assert_eq!(found, [word("Voyk", &["воин", "вой", "войка"])]);
+        let many: Vec<_> = (0..MAX_WORDS * 2)
+            .map(|n| word(&format!("w{n}"), &[]))
+            .collect();
+        assert_eq!(usable(many).len(), MAX_WORDS);
+    }
+
+    #[test]
+    fn a_change_leaves_alone_what_was_added_meanwhile() {
+        let before = word("Voyk", &["воин", "вой"]);
+        let after = word("VOYK", &["вой", "войка"]);
+        let mut words = vec![
+            word("Interlink", &[]),
+            word("Voyk", &["воин", "вой", "бойк"]),
+        ];
+        change(&mut words, &before, after.clone()).unwrap();
+        assert_eq!(
+            words,
+            [
+                word("Interlink", &[]),
+                word("VOYK", &["вой", "бойк", "войка"])
+            ]
+        );
+
+        remove(&mut words, "voyk");
+        assert_eq!(words, [word("Interlink", &[])]);
+        change(&mut words, &before, after.clone()).unwrap();
+        assert_eq!(words[0], after);
+        assert!(change(&mut words, &before, word(" ", &[])).is_err());
+    }
+
+    #[test]
+    fn a_known_word_keeps_what_it_is_heard_as() {
+        let mut words = vec![word("Interlink", &[]), word("Voyk", &["воин"])];
+        add(&mut words, word(" voyk ", &["вой"])).unwrap();
+        assert_eq!(
+            words,
+            [word("voyk", &["воин", "вой"]), word("Interlink", &[])]
+        );
+        assert!(add(&mut words, word("!", &[])).is_err());
     }
 
     #[test]

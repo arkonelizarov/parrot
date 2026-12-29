@@ -39,6 +39,8 @@ pub enum NoticeSource {
     Settings,
     /// The settings can't be written.
     Saving,
+    /// The user's words were lost.
+    Dictionary,
     /// The history was lost, or can't be opened.
     History,
     /// A dictation didn't get into the history.
@@ -69,6 +71,7 @@ pub enum NoticeCode {
     UpdateFailed,
     SettingsReset,
     SettingsNotSaved,
+    DictionaryReset,
     HistoryReset,
     HistoryUnavailable,
     HistoryNotSaved,
@@ -97,6 +100,7 @@ impl NoticeCode {
             | Self::AiKeyRejected
             | Self::AiOffline
             | Self::SettingsReset
+            | Self::DictionaryReset
             | Self::HistoryReset
             | Self::HistoryNotSaved
             | Self::AiKeyNotInKeychain
@@ -122,6 +126,7 @@ impl NoticeCode {
             Self::UpdateFailed => &strings.update_failed_title,
             Self::SettingsReset => &strings.settings_reset_title,
             Self::SettingsNotSaved => &strings.settings_not_saved_title,
+            Self::DictionaryReset => &strings.dictionary_reset_title,
             Self::HistoryReset => &strings.history_reset_title,
             Self::HistoryUnavailable => &strings.history_unavailable_title,
             Self::HistoryNotSaved => &strings.history_not_saved_title,

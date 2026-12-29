@@ -1,5 +1,4 @@
-import { commands, type DictionaryWord } from "@/bindings";
-import { useSettingsStore } from "@/stores/settingsStore";
+import { commands, type DictionaryWord, type Result } from "@/bindings";
 
 const ERRORS: Record<string, string> = {
   "too-long": "app.dictionary.tooLong",
@@ -7,43 +6,33 @@ const ERRORS: Record<string, string> = {
   "not-a-word": "app.dictionary.notAWord",
 };
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 /** Whether it's a word, or a few, that a dictation may have got wrong. Commas
     separate what a word is heard as. */
 export const canBeHeard = (phrase: string) =>
   phrase.length <= 60 && !/[\n,]/.test(phrase) && /[\p{L}\p{N}]/u.test(phrase);
 
-/** Saves the whole list. Returns what to say if it couldn't. */
-const save = async (words: DictionaryWord[]): Promise<string | null> => {
-  let error: string | null = null;
-  try {
-    const result = await commands.updateDictionary(words);
-    if (result.status !== "ok")
-      error = ERRORS[result.error] ?? "app.dictionary.failed";
-  } catch (e) {
-    console.error("Failed to save the dictionary:", e);
-    error = "app.dictionary.failed";
-  }
-  await useSettingsStore.getState().refreshSettings();
-  return error;
-};
+/** All words after the change, or what to say if there was none. */
+export type Changed = { words: DictionaryWord[] } | { error: string };
 
-const current = () => useSettingsStore.getState().settings?.dictionary ?? [];
+const change = async (
+  result: Promise<Result<DictionaryWord[], string>>,
+): Promise<Changed> => {
+  try {
+    const changed = await result;
+    if (changed.status === "ok") return { words: changed.data };
+    return { error: ERRORS[changed.error] ?? "app.dictionary.failed" };
+  } catch (e) {
+    console.error("Failed to change the dictionary:", e);
+    return { error: "app.dictionary.failed" };
+  }
+};
 
 /** Adds a word, or what a known one is also heard as. Newest first. */
-export const addWord = (word: string, heard: string[] = []) => {
-  const written = word.normalize("NFC").trim();
-  const words = current();
-  const known = words.find((entry) => same(entry.word, written));
-  return save([
-    { word: written, heard: [...(known?.heard ?? []), ...heard] },
-    ...words.filter((entry) => entry !== known),
-  ]);
-};
+export const addWord = (word: string, heard: string[] = []) =>
+  change(commands.addWord({ word, heard }));
 
-export const changeWord = (before: string, after: DictionaryWord) =>
-  save(current().map((entry) => (entry.word === before ? after : entry)));
+/** `before` is the word as the user saw it, so that only their change is made. */
+export const changeWord = (before: DictionaryWord, after: DictionaryWord) =>
+  change(commands.changeWord(before, after));
 
-export const removeWord = (word: string) =>
-  save(current().filter((entry) => entry.word !== word));
+export const removeWord = (word: string) => change(commands.removeWord(word));

@@ -79,7 +79,7 @@
       "teachLabel": "Whenever Parrot hears “{{heard}}”, write",
       "tooLong": "That's too long for a word. Up to 60 characters.",
       "tooMany": "The dictionary is full. Delete something first.",
-      "notAWord": "A word can't have < > [ ] in it.",
+      "notAWord": "A word can't have < > [ ] or hidden characters in it.",
       "failed": "Couldn't save the dictionary. Try again."
     },
     "history": {
@@ -256,6 +256,8 @@
     "updateFailed": "Check your connection and that Parrot is in Applications, then try again.",
     "settingsResetTitle": "Settings Were Reset",
     "settingsReset": "The settings file was damaged, so Parrot set it aside. Auto-launch, Auto-update and Voice recordings are off now. Your history is still there.",
+    "dictionaryResetTitle": "Dictionary Was Reset",
+    "dictionaryReset": "The file with your words was damaged, so Parrot set it aside and started a new one.",
     "historyResetTitle": "History Was Reset",
     "historyReset": "The history file was damaged or missing, so Parrot started a new one. The voice recordings are still in it, without their texts.",
     "historyUnavailableTitle": "History Not Available",

@@ -72,6 +72,10 @@ const NOTICE_DISPLAY: Record<NoticeCode, NoticeDisplay> = {
     title: "errors.settingsResetTitle",
     explanation: (t) => t("errors.settingsReset"),
   },
+  DictionaryReset: {
+    title: "errors.dictionaryResetTitle",
+    explanation: (t) => t("errors.dictionaryReset"),
+  },
   SettingsNotSaved: {
     title: "errors.settingsNotSavedTitle",
     explanation: (t) => t("errors.settingsNotSaved"),

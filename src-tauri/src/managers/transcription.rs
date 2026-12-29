@@ -5,6 +5,7 @@ use crate::audio_toolkit::{
 };
 use crate::chinese_script::{chinese_variety_for_text, convert_chinese_script};
 use crate::dictionary::{self, DictionaryWord};
+use crate::dictionary_file;
 use crate::engine_supervisor::{
     CancelMark, DeviceInfo, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, LoadedInfo,
     Unloading,
@@ -1034,7 +1035,11 @@ impl TranscriptionManager {
         let language = outcome
             .setup
             .spoken_language(outcome.model_detected_language.as_deref());
-        let final_result = finish_text(outcome, &settings);
+        let final_result = finish_text(
+            outcome,
+            &settings,
+            &dictionary_file::words(&self.app_handle),
+        );
 
         let translation_note = if settings.translate_to_english {
             " (translated)"
@@ -1158,7 +1163,12 @@ impl TranscriptionManager {
             language.intent(),
             language.source
         );
-        run_setup(info, settings, language)
+        run_setup(
+            info,
+            settings,
+            &dictionary_file::words(&self.app_handle),
+            language,
+        )
     }
 
     /// The first window of speech in `audio`: silence is always cut out by
@@ -1266,7 +1276,11 @@ struct RunOutcome {
 
 /// One transcription's final text: its output language resolved, then
 /// post-processed.
-fn finish_text(outcome: RunOutcome, settings: &AppSettings) -> String {
+fn finish_text(
+    outcome: RunOutcome,
+    settings: &AppSettings,
+    dictionary: &[DictionaryWord],
+) -> String {
     let RunOutcome {
         setup,
         text,
@@ -1274,7 +1288,13 @@ fn finish_text(outcome: RunOutcome, settings: &AppSettings) -> String {
     } = outcome;
     let output_language = setup.output_language(settings, model_detected_language);
     debug!("Output language evidence: {:?}", output_language);
-    post_process_transcription_text(text, settings, &output_language, &setup.languages)
+    post_process_transcription_text(
+        text,
+        settings,
+        dictionary,
+        &output_language,
+        &setup.languages,
+    )
 }
 
 /// How every run of one transcription (each chunk, or a whole clip) is
@@ -1324,7 +1344,12 @@ impl RunSetup {
 /// The loaded model's live capabilities (cheap GGUF-metadata reads) are the
 /// source of truth, not the ModelManager copy; translate is gated on what the
 /// model advertises.
-fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecision) -> RunSetup {
+fn run_setup(
+    info: &LoadedInfo,
+    settings: &AppSettings,
+    dictionary: &[DictionaryWord],
+    language: LanguageDecision,
+) -> RunSetup {
     let model_supports_translate = info.capabilities.supports_translate;
     let languages = info.capabilities.languages.clone();
     debug!(
@@ -1372,7 +1397,7 @@ fn run_setup(info: &LoadedInfo, settings: &AppSettings, language: LanguageDecisi
         task: run_plan.task,
         language: run_plan.language,
         target_language: run_plan.target_language,
-        vocabulary: vocabulary_for_model(info.supports_vocabulary, &settings.dictionary),
+        vocabulary: vocabulary_for_model(info.supports_vocabulary, dictionary),
         ..Default::default()
     };
 
@@ -1654,6 +1679,7 @@ fn transcribe_cpp_run_plan(
 fn post_process_transcription_text(
     raw: String,
     settings: &AppSettings,
+    dictionary: &[DictionaryWord],
     output_language: &OutputLanguageEvidence,
     supported_languages: &[String],
 ) -> String {
@@ -1685,7 +1711,7 @@ fn post_process_transcription_text(
             None => raw,
         };
 
-        let corrected = dictionary::apply(&raw, &settings.dictionary);
+        let corrected = dictionary::apply(&raw, dictionary);
 
         let without_fillers = remove_filler_words(
             &corrected,
@@ -2070,6 +2096,7 @@ mod tests {
             let result = post_process_transcription_text(
                 "学校に行きます".to_string(),
                 &settings,
+                &[],
                 &evidence,
                 &languages(&["zh", "ja", "en"]),
             );
@@ -2089,6 +2116,7 @@ mod tests {
         let result = post_process_transcription_text(
             "欸我跟你说，我今天早上本来想要去咖啡厅工作，结果一打开电脑就发现，Oh my god, I forgot to charge my laptop last night.".to_string(),
             &settings,
+            &[],
             &OutputLanguageEvidence::ModelDetected("en".to_string()),
             &languages(&["zh", "en", "ja"]),
         );
@@ -2125,6 +2153,7 @@ mod tests {
         let result = post_process_transcription_text(
             "我們今天下午一起去學校圖書館看書，然後再去吃晚飯。".to_string(),
             &settings,
+            &[],
             &OutputLanguageEvidence::Unknown,
             &languages(&["zh", "en", "ja"]),
         );
@@ -2146,6 +2175,7 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro".to_string(),
             &settings,
+            &[],
             &evidence,
             &supported,
         );
@@ -2197,6 +2227,7 @@ mod tests {
         let result = post_process_transcription_text(
             "um uhm ok".to_string(),
             &settings,
+            &[],
             &evidence,
             &languages(&["en", "pt"]),
         );
@@ -2216,6 +2247,7 @@ mod tests {
             "um so the weather forecast said it would probably rain throughout the whole weekend"
                 .to_string(),
             &settings,
+            &[],
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2236,6 +2268,7 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro na rua ontem de manhã quando fui ao mercado".to_string(),
             &settings,
+            &[],
             &OutputLanguageEvidence::Unknown,
             &languages(&["en", "pt", "es", "de"]),
         );
@@ -2322,6 +2355,7 @@ mod tests {
         let result = post_process_transcription_text(
             "eu vi um carro".to_string(),
             &settings,
+            &[],
             &evidence,
             &supported,
         );
@@ -2397,21 +2431,19 @@ mod tests {
 
     #[test]
     fn the_dictionary_corrects_the_text_before_it_is_typed() {
-        let settings = AppSettings {
-            dictionary: vec![DictionaryWord {
-                word: "Voyk".to_string(),
-                heard: Vec::new(),
-            }],
-            ..Default::default()
-        };
+        let words = [DictionaryWord {
+            word: "Voyk".to_string(),
+            heard: Vec::new(),
+        }];
         let text = post_process_transcription_text(
             "Открой войка".to_string(),
-            &settings,
+            &AppSettings::default(),
+            &words,
             &OutputLanguageEvidence::UserSelected("ru".to_string()),
             &languages(&["ru", "en"]),
         );
         assert_eq!(text, "Открой Voyk");
-        assert_eq!(vocabulary_for_model(true, &settings.dictionary), ["Voyk"]);
-        assert!(vocabulary_for_model(false, &settings.dictionary).is_empty());
+        assert_eq!(vocabulary_for_model(true, &words), ["Voyk"]);
+        assert!(vocabulary_for_model(false, &words).is_empty());
     }
 }
