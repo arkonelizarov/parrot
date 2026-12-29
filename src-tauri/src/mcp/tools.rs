@@ -16,8 +16,9 @@ use crate::{claude_access, dictionary_file, settings, version};
 
 const NO_ACCESS: &str = "Claude access is off in Parrot, so nothing was done. The person can turn \
     it on with the robot icon at the bottom of Parrot's window.";
-const REPLACED: &str = "Parrot was updated, and this connection is still to the old one, so \
-    nothing was done. The person can reconnect it: type /mcp, choose parrot, then Reconnect.";
+const REPLACED: &str = "Parrot was updated, and this connection is still to the old one. \
+    Reconnect it to use the new version: type /mcp in Claude Code, or quit and reopen the \
+    Claude app. Nothing was done.";
 const WRONG_ARGUMENTS: &str = "These arguments don't fit this tool. Nothing was done.";
 
 #[derive(Deserialize)]

@@ -2,7 +2,7 @@
 //! runs on GitHub, where the Mac is thrown away afterwards.
 #![cfg(target_os = "macos")]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -271,6 +271,108 @@ fn finishes_the_word_it_has_begun() {
     assert!(ends_within(second, Duration::from_secs(5)));
     let words = std::fs::read_to_string(folder.join("dictionary.json")).unwrap();
     assert!(words.contains("Voyk"), "{words}");
+}
+
+/// Claude Code ends a server with three signals, one shortly after the other.
+#[test]
+#[ignore = "only on GitHub"]
+fn no_signal_cuts_a_word_in_half() {
+    let folder = data();
+    let lock = std::fs::File::create(folder.join("dictionary.lock")).unwrap();
+    lock.lock().unwrap();
+    let mut claude = Claude::connect();
+    claude.ask("tools/list", json!({}));
+    let second = claude.second();
+    for word in ["Voyk", "Orvaigen"] {
+        claude.send(
+            "tools/call",
+            json!({"name": "add_word", "arguments": {"word": word}}),
+        );
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGKILL] {
+        // SAFETY: a process of ours, which nobody has waited for yet.
+        unsafe { libc::kill(claude.parrot.id() as i32, signal) };
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    claude.parrot.wait().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    drop(lock);
+    assert!(ends_within(second, Duration::from_secs(5)));
+    // The first had begun, and nothing new is begun for nobody.
+    let words = std::fs::read(folder.join("dictionary.json")).unwrap();
+    let words: Value = serde_json::from_slice(&words).unwrap();
+    let words = words["words"].as_array().unwrap();
+    assert_eq!(words.len(), 1);
+    assert_eq!(words[0]["word"], "Voyk");
+    // No file it was writing is left.
+    for entry in std::fs::read_dir(&folder).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        assert!(!name.ends_with(".new"), "{name}");
+    }
+}
+
+#[test]
+#[ignore = "only on GitHub"]
+fn answers_what_it_has_begun_when_the_input_closes_and_begins_nothing_new() {
+    let folder = data();
+    let lock = std::fs::File::create(folder.join("dictionary.lock")).unwrap();
+    lock.lock().unwrap();
+    let mut claude = Claude::connect();
+    claude.ask("tools/list", json!({}));
+    for word in ["Voyk", "Orvaigen"] {
+        claude.send(
+            "tools/call",
+            json!({"name": "add_word", "arguments": {"word": word}}),
+        );
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    drop(claude.input.take());
+    std::thread::sleep(Duration::from_millis(300));
+    drop(lock);
+    let mut answers = String::new();
+    claude.output.read_to_string(&mut answers).unwrap();
+    let answers: Vec<Value> = answers
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["id"], claude.asked - 1);
+    assert_eq!(answers[0]["result"]["structuredContent"]["word"], "Voyk");
+    assert!(claude.parrot.wait().unwrap().success());
+    let words = std::fs::read_to_string(folder.join("dictionary.json")).unwrap();
+    assert!(words.contains("Voyk") && !words.contains("Orvaigen"));
+}
+
+#[test]
+#[ignore = "only on GitHub"]
+fn says_nothing_but_messages_whatever_comes() {
+    data();
+    let mut claude = Claude::connect();
+    let mut input = claude.input.take().unwrap();
+    input.write_all(b"not json\n\xff\xfe\n[]\n").unwrap();
+    let every: Vec<u8> = (0..=255).collect();
+    input.write_all(&every).unwrap();
+    input.write_all(b"\n").unwrap();
+    input.write_all(&vec![b'x'; 200_000]).unwrap();
+    input.write_all(b"\n").unwrap();
+    claude.input = Some(input);
+    claude.send("tools/list", json!({}));
+    loop {
+        let mut line = String::new();
+        assert!(claude.output.read_line(&mut line).unwrap() > 0);
+        let message: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(message["jsonrpc"], "2.0");
+        if message["id"] == claude.asked {
+            assert!(message["result"]["tools"].is_array());
+            break;
+        }
+    }
+    drop(claude.input.take());
+    let mut rest = String::new();
+    claude.output.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "");
+    assert!(claude.parrot.wait().unwrap().success());
 }
 
 #[test]

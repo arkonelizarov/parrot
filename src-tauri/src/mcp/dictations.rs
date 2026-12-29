@@ -268,7 +268,9 @@ impl Dictation {
 const NOT_YET: &str = "There is no history yet. The person has to open Parrot once.";
 const BUSY: &str = "Parrot is writing its history. Try again in a moment.";
 const DAMAGED: &str = "The history can't be read. The person can open Parrot, which repairs it.";
-const NEWER: &str = "The history is from a newer Parrot than this one. Reconnect Parrot.";
+const NEWER: &str = "The history is from a newer Parrot than this one. \
+    Reconnect it to use the new version: type /mcp in Claude Code, or quit and reopen the \
+    Claude app. Nothing was done.";
 const TOO_LONG: &str = "This took too long. Name a shorter period.";
 
 fn reason(e: rusqlite::Error) -> &'static str {

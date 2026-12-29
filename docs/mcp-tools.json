@@ -129,7 +129,7 @@
   {
     "name": "update",
     "title": "Update Parrot",
-    "description": "Installs the latest Parrot from GitHub, after checking that it comes from Parrot's developer. An open Parrot restarts by itself once nobody is using it. state is installed, up_to_date, waiting (see reason, and call again later) or failed.",
+    "description": "Installs the latest Parrot from GitHub, after checking that it comes from Parrot's developer. An open Parrot restarts by itself once nobody is using it. After it, Parrot has to be reconnected: type /mcp in Claude Code, or quit and reopen the Claude app. state is installed, up_to_date, waiting (see reason, and call again later) or failed.",
     "inputSchema": {
       "type": "object",
       "properties": {},

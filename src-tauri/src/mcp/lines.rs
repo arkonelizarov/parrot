@@ -107,9 +107,12 @@ impl Inbox {
         }
     }
 
-    /// There will be no more. Those that wait still count.
+    /// Claude has closed its end, which is how it says goodbye. What was begun is still
+    /// answered, but nothing new is begun.
     pub fn close(&self) {
-        self.lock().closed = true;
+        let mut state = self.lock();
+        state.closed = true;
+        state.waiting.clear();
         self.changed.notify_all();
     }
 
@@ -207,12 +210,13 @@ mod tests {
     }
 
     #[test]
-    fn what_waits_still_counts_at_the_end_but_not_when_claude_is_gone() {
+    fn nothing_new_is_begun_at_the_end_but_what_was_begun_is_answered() {
         let inbox = Inbox::default();
         inbox.put(request(1));
         inbox.put(request(2));
-        inbox.close();
         assert_eq!(inbox.next(), Some(request(1)));
+        inbox.close();
+        assert!(!inbox.is_unwanted());
         inbox.stop();
         assert!(inbox.is_unwanted());
         assert_eq!(inbox.next(), None);
@@ -226,15 +230,11 @@ mod tests {
                 for id in 0..100 {
                     inbox.put(request(id));
                 }
-                inbox.close();
             });
-            let mut count = 0;
-            while let Some(line) = inbox.next() {
-                assert_eq!(line, request(count));
+            for id in 0..100 {
+                assert_eq!(inbox.next(), Some(request(id)));
                 assert!(inbox.lock().waiting.len() <= MAX_WAITING);
-                count += 1;
             }
-            assert_eq!(count, 100);
         });
     }
 }

@@ -36,6 +36,9 @@ const NOT_INSTALLED: &str = "The update could not be downloaded or checked, so t
     Parrot stays. Try again later.";
 const TURNED_OFF: &str = "Updating was stopped in Parrot's window.";
 const NO_ACCESS: &str = "Claude access was turned off meanwhile, so nothing was installed.";
+const RECONNECT: &str = "Parrot was updated, and this connection is still to the old one. \
+    Reconnect it to use the new version: type /mcp in Claude Code, or quit and reopen the \
+    Claude app.";
 const SILENT: &str = "Parrot is open but didn't answer. The person can quit it and open it again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -244,7 +247,7 @@ impl Updates {
             // It says nothing after it has replaced itself.
             let now = version::on_disk(bundle);
             if now.build > before {
-                return (State::Installed, Some(now.version), None);
+                return (State::Installed, Some(now.version), Some(RECONNECT));
             }
             let status = update_request::status(&self.folder).filter(|status| status.at >= asked);
             if status.is_none() && started.elapsed() > APP_ANSWERS_WITHIN {
@@ -328,7 +331,7 @@ fn install(folder: &Path, releases: &dyn Releases, release: Release, bundle: &Pa
         return (State::Failed, latest, Some(NOT_ALLOWED));
     }
     if is_there() {
-        (State::Installed, latest, None)
+        (State::Installed, latest, Some(RECONNECT))
     } else {
         (State::Failed, latest, Some(NOT_INSTALLED))
     }
@@ -467,6 +470,7 @@ pub mod tests {
         let mac = Mac::with("1.1.0", 22);
         let done = mac.updates().update();
         assert_eq!(done.state, State::Installed);
+        assert_eq!(done.reason, Some(RECONNECT));
         assert_eq!(done.installed, "1.2.0 (23)");
         assert_eq!(mac.label(), "1.2.0 (23)");
         // It can be opened again.
@@ -608,6 +612,7 @@ pub mod tests {
         }));
         let done = mac.updates().update();
         assert_eq!(done.state, State::Installed);
+        assert_eq!(done.reason, Some(RECONNECT));
         assert_eq!(done.installed, "1.2.0 (23)");
     }
 
