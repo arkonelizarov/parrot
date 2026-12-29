@@ -262,8 +262,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
             let _ = main_window.center();
         }
     }
-    let settings = settings::get_settings(app);
-    if settings.claude_access && settings.claude_to_connect {
+    if claude_access::is_to_connect(&settings::get_settings(app)) {
         let _ = utils::make_room_for_strip(&main_window, true);
     }
 

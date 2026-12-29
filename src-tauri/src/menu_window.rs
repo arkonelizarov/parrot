@@ -1,5 +1,5 @@
 //! The window under the menu bar icon on macOS: the last dictations, and the
-//! same three switches at the bottom as in every Superdone app. It is drawn in
+//! same switches at the bottom as in every Superdone app. It is drawn in
 //! `swift/menu_window.swift`; this side tells it what to show and does what its
 //! buttons ask for. Other systems have the menu in `tray.rs`.
 
@@ -18,7 +18,7 @@ use crate::managers::history::HistoryManager;
 use crate::settings::{self, AppSettings, ShortcutActivation};
 use crate::tray_i18n::TrayStrings;
 use crate::updates::UpdateStage;
-use crate::{clipboard, shortcut, tray, updates};
+use crate::{claude_access, clipboard, shortcut, tray, updates};
 
 // All of these must be called on the main thread.
 unsafe extern "C" {
@@ -32,11 +32,18 @@ unsafe extern "C" {
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
-/// Until the window is opened again.
-static LAUNCH_REFUSED: Mutex<Option<Refusal>> = Mutex::new(None);
+/// The last click that did nothing, until the next one or until the window is opened again.
+static FAILED: Mutex<Option<Failed>> = Mutex::new(None);
 
-fn lock(refused: &Mutex<Option<Refusal>>) -> MutexGuard<'_, Option<Refusal>> {
-    refused.lock().unwrap_or_else(PoisonError::into_inner)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Failed {
+    AutoLaunch(Refusal),
+    ClaudeAccess,
+    ClaudeHelp,
+}
+
+fn failed() -> MutexGuard<'static, Option<Failed>> {
+    FAILED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the window shows, as `MenuState` in the Swift file reads it.
@@ -49,9 +56,12 @@ struct MenuState<'a> {
     notices: Vec<String>,
     update: Option<String>,
     recent: Vec<Recent<'a>>,
+    claude_access: bool,
+    /// Whether to say that Claude has to be connected.
+    claude_to_connect: bool,
     auto_launch: bool,
-    /// What came of the last click on Auto-launch, if macOS refused.
-    launch_note: Option<&'a str>,
+    /// Why the last click on a button at the bottom did nothing.
+    note: Option<&'a str>,
     auto_update: bool,
     strings: serde_json::Value,
 }
@@ -70,8 +80,10 @@ pub struct Inputs {
     shortcut: String,
     activation: ShortcutActivation,
     update: updates::UpdateStatus,
+    claude_access: bool,
+    claude_to_connect: bool,
     auto_launch: bool,
-    launch_refused: Option<Refusal>,
+    failed: Option<Failed>,
     auto_update: bool,
     version: String,
 }
@@ -88,8 +100,10 @@ impl Inputs {
                 .unwrap_or_default(),
             activation: settings.shortcut_activation,
             update: updates::status(app),
+            claude_access: settings.claude_access,
+            claude_to_connect: claude_access::is_to_connect(settings),
             auto_launch: autostart::was_on(),
-            launch_refused: *lock(&LAUNCH_REFUSED),
+            failed: *failed(),
             auto_update: settings.auto_update,
             version: crate::version::this(app),
         }
@@ -222,10 +236,17 @@ fn state<'a>(
             .iter()
             .map(|(id, line)| Recent { id: *id, line })
             .collect(),
+        claude_access: inputs.claude_access,
+        claude_to_connect: inputs.claude_to_connect,
         auto_launch: inputs.auto_launch,
-        launch_note: inputs.launch_refused.map(|refusal| match refusal {
-            Refusal::NeedsApproval => strings.launch_needs_approval.as_str(),
-            Refusal::Failed => strings.launch_failed.as_str(),
+        note: inputs.failed.map(|failed| {
+            match failed {
+                Failed::AutoLaunch(Refusal::NeedsApproval) => &strings.launch_needs_approval,
+                Failed::AutoLaunch(Refusal::Failed) => &strings.launch_failed,
+                Failed::ClaudeAccess => &strings.claude_failed,
+                Failed::ClaudeHelp => &strings.help_failed,
+            }
+            .as_str()
         }),
         auto_update: inputs.auto_update,
         strings: serde_json::json!({
@@ -238,6 +259,12 @@ fn state<'a>(
             "copy": strings.copy,
             "copied": strings.copied,
             "openTip": strings.open_tip,
+            "claudeAccess": strings.claude_access,
+            "claudeAccessOn": strings.claude_access_on,
+            "claudeAccessOff": strings.claude_access_off,
+            "connectClaude": strings.connect_claude,
+            "showHow": strings.show_how,
+            "showHowHint": strings.show_how_hint,
             "autoLaunch": strings.auto_launch,
             "autoLaunchOn": strings.auto_launch_on,
             "autoLaunchOff": strings.auto_launch_off,
@@ -307,7 +334,7 @@ fn act(app: &AppHandle, action: &str) -> bool {
     let result = match action {
         "opened" => {
             OPEN.store(true, Ordering::SeqCst);
-            *lock(&LAUNCH_REFUSED) = None;
+            *failed() = None;
             // Off the main thread: it reads the history and may wait for it.
             let app = app.clone();
             std::thread::spawn(move || {
@@ -336,16 +363,29 @@ fn act(app: &AppHandle, action: &str) -> bool {
             app.exit(0);
             Ok(())
         }
+        "claude-access" => {
+            let on = settings::get_settings(app).claude_access;
+            let result = claude_access::change_claude_access_setting(app.clone(), !on);
+            say_if_failed(app, result.is_err().then_some(Failed::ClaudeAccess));
+            result
+        }
+        "show-how" => {
+            let result = claude_access::show_how_to_connect_claude(app.clone());
+            say_if_failed(app, result.is_err().then_some(Failed::ClaudeHelp));
+            result
+        }
         "auto-launch" => {
             // The other way around from what the icon shows.
             let on = autostart::was_on();
             let result = shortcut::change_autostart_setting(app.clone(), !on);
-            *lock(&LAUNCH_REFUSED) = match &result {
-                Ok(()) => None,
-                Err(code) if code == Refusal::NeedsApproval.code() => Some(Refusal::NeedsApproval),
-                Err(_) => Some(Refusal::Failed),
-            };
-            tray::update_tray_menu(app);
+            let refusal = result.as_ref().err().map(|code| {
+                if code == Refusal::NeedsApproval.code() {
+                    Refusal::NeedsApproval
+                } else {
+                    Refusal::Failed
+                }
+            });
+            say_if_failed(app, refusal.map(Failed::AutoLaunch));
             result
         }
         "auto-update" => {
@@ -358,6 +398,11 @@ fn act(app: &AppHandle, action: &str) -> bool {
         error!("The menu bar window couldn't do '{action}': {e}");
     }
     result.is_ok()
+}
+
+fn say_if_failed(app: &AppHandle, what: Option<Failed>) {
+    *failed() = what;
+    tray::update_tray_menu(app);
 }
 
 fn copy(app: &AppHandle, action: &str) -> Result<(), String> {
@@ -380,8 +425,10 @@ pub fn test_inputs() -> Inputs {
         shortcut: "fn".into(),
         activation: ShortcutActivation::HoldOrToggle,
         update: updates::UpdateStatus::default(),
+        claude_access: false,
+        claude_to_connect: false,
         auto_launch: true,
-        launch_refused: None,
+        failed: None,
         auto_update: false,
         version: "1.2.3".into(),
     }
@@ -458,19 +505,72 @@ mod tests {
     }
 
     #[test]
-    fn says_why_auto_launch_stays_off() {
+    fn says_why_a_click_did_nothing() {
         let mut inputs = inputs();
-        assert_eq!(json(&inputs, false)["launchNote"], serde_json::Value::Null);
-        inputs.launch_refused = Some(Refusal::NeedsApproval);
-        assert_eq!(
-            json(&inputs, false)["launchNote"],
-            "Allow Parrot in System Settings → General → Login Items."
-        );
-        inputs.launch_refused = Some(Refusal::Failed);
-        assert_eq!(
-            json(&inputs, false)["launchNote"],
-            "Could not change Auto-launch."
-        );
+        assert_eq!(json(&inputs, false)["note"], serde_json::Value::Null);
+        for (failed, note) in [
+            (
+                Failed::AutoLaunch(Refusal::NeedsApproval),
+                "Allow Parrot in System Settings → General → Login Items.",
+            ),
+            (
+                Failed::AutoLaunch(Refusal::Failed),
+                "Could not change Auto-launch.",
+            ),
+            (Failed::ClaudeAccess, "Couldn't change Claude access."),
+            (Failed::ClaudeHelp, "Couldn't open the help."),
+        ] {
+            inputs.failed = Some(failed);
+            let shown = json(&inputs, false);
+            assert_eq!(shown["note"], note);
+            // The robot stays as it was.
+            assert_eq!(shown["claudeAccess"], false);
+        }
+    }
+
+    #[test]
+    fn shows_claude_access_as_the_main_window_does() {
+        let mut settings = settings::get_default_settings();
+        for (access, to_connect) in [(false, false), (true, true), (true, false)] {
+            settings.claude_access = access;
+            settings.claude_to_connect = to_connect;
+            let inputs = Inputs {
+                claude_access: settings.claude_access,
+                claude_to_connect: claude_access::is_to_connect(&settings),
+                ..inputs()
+            };
+            let shown = json(&inputs, false);
+            assert_eq!(shown["claudeAccess"], access);
+            assert_eq!(shown["claudeToConnect"], to_connect);
+        }
+
+        let file = include_str!("../../src/i18n/locales/en/translation.json");
+        let texts: serde_json::Value = serde_json::from_str(file).unwrap();
+        for name in [
+            "claudeAccess",
+            "claudeAccessOn",
+            "claudeAccessOff",
+            "connectClaude",
+            "showHow",
+            "showHowHint",
+        ] {
+            assert_eq!(texts["tray"][name], texts["app"][name], "{name}");
+        }
+    }
+
+    /// A button whose name Rust doesn't know would do nothing.
+    #[test]
+    fn knows_every_button_of_the_window() {
+        let swift = include_str!("../swift/menu_window.swift");
+        let rust = include_str!("menu_window.rs");
+        let mut found = 0;
+        for call in swift.split("act(\"").skip(1) {
+            let action = call.split('"').next().unwrap();
+            let known = action.starts_with("copy:") || rust.contains(&format!("\"{action}\" =>"));
+            assert!(known, "{action}");
+            found += 1;
+        }
+        assert!(found > 8, "{found}");
     }
 
     #[test]

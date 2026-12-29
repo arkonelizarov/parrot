@@ -4,7 +4,7 @@ Parrot is an independent fork of [Handy](https://github.com/cjpais/Handy) by CJ 
 
 ## What differs from Handy
 
-- A click on the menu bar icon opens a small window with the last texts and the switches for Auto-launch and Auto-update, instead of a menu (`src-tauri/swift/menu_window.swift`).
+- A click on the menu bar icon opens a small window with the last texts and the switches for Claude access, Auto-launch and Auto-update, instead of a menu (`src-tauri/swift/menu_window.swift`).
 - One small window: how to dictate, a handful of settings, and the history. Everything else Handy lets you configure keeps its default.
 - Dictate in Russian and English, even within one phrase, with nothing to switch. The interface is in English.
 - Two speech models: GigaAM v4 by default, Parakeet Ultra for dictation with more English. `OFFERED_MODELS` in `src-tauri/src/managers/model.rs` is the list.

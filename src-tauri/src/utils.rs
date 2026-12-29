@@ -45,24 +45,42 @@ pub fn make_room_for_strip(window: &tauri::WebviewWindow, is_there: bool) -> tau
         let height = (size.height - CONNECT_STRIP).max(least);
         return window.set_size(tauri::LogicalSize::new(size.width, height));
     }
-    if let Some(monitor) = window.current_monitor()? {
+    let position = window.outer_position()?;
+    // macOS names no screen for a hidden window.
+    let monitor = match window.current_monitor()? {
+        Some(monitor) => Some(monitor),
+        None => window
+            .available_monitors()?
+            .into_iter()
+            .find(|monitor| {
+                let (from, size) = (monitor.position(), monitor.size());
+                (from.x..from.x + size.width as i32).contains(&position.x)
+                    && (from.y..from.y + size.height as i32).contains(&position.y)
+            })
+            .or(window.primary_monitor()?),
+    };
+    if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let top = window.outer_position()?;
-        let more = (CONNECT_STRIP * scale).round() as i32;
-        let bottom = top.y + window.outer_size()?.height as i32 + more;
-        let below = bottom - (area.position.y + area.size.height as i32);
-        if below > 0 {
-            let y = top.y - below;
-            if y < area.position.y {
-                return Ok(());
-            }
-            window.set_position(tauri::PhysicalPosition::new(top.x, y))?;
+        let height = window.outer_size()?.height as i32 + (CONNECT_STRIP * scale).round() as i32;
+        let screen = area.position.y..area.position.y + area.size.height as i32;
+        let Some(top) = top_that_fits(position.y, height, screen) else {
+            return Ok(());
+        };
+        if top != position.y {
+            window.set_position(tauri::PhysicalPosition::new(position.x, top))?;
         }
     }
     window.set_size(tauri::LogicalSize::new(
         size.width,
         size.height + CONNECT_STRIP,
     ))
+}
+
+/// Where the top of a window goes for all of it to be on the screen: where it is, or as
+/// much higher as it has to be. `None` if the screen is too small.
+fn top_that_fits(top: i32, height: i32, screen: std::ops::Range<i32>) -> Option<i32> {
+    let highest = top.min(screen.end - height);
+    (highest == top || highest >= screen.start).then_some(highest)
 }
 
 /// Title bar height in logical pixels (macOS draws it inside the inner size).
@@ -397,6 +415,17 @@ pub fn apply_handy_gdk_backend() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_higher_window_stays_on_the_screen() {
+        assert_eq!(top_that_fits(100, 712, 30..1000), Some(100));
+        assert_eq!(top_that_fits(288, 712, 30..1000), Some(288));
+        assert_eq!(top_that_fits(300, 712, 30..1000), Some(288));
+        assert_eq!(top_that_fits(300, 970, 30..1000), Some(30));
+        assert_eq!(top_that_fits(300, 971, 30..1000), None);
+        // On a screen above the main one.
+        assert_eq!(top_that_fits(-300, 712, -1000..0), Some(-712));
+    }
 
     #[test]
     fn only_a_higher_integrity_level_blocks_input() {
