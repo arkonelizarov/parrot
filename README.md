@@ -43,16 +43,14 @@ You can change every shortcut, and the prompt behind each AI one. Parrot needs a
 
 ## Use with Claude
 
-Claude on your Mac can find what you dictated, read your dictionary and add words to it, and update Parrot.
+Claude Code can find what you dictated, read your dictionary and add words to it, and update Parrot.
 
 1. In Parrot, turn on **Claude access**, the robot at the bottom of the window.
-2. Connect Claude. For Claude Code, run this command:
+2. [Connect Claude](https://superdone.co/parrot#claude) with one command in Terminal:
 
    ```bash
    claude mcp add --scope user parrot -- /Applications/Parrot.app/Contents/MacOS/Parrot --mcp
    ```
-
-   For the Claude app, and if Claude doesn't find Parrot, see [how to connect Claude](https://superdone.co/parrot#claude).
 
 3. Start a new session and ask, for example:
    - “What did I dictate yesterday about the release?”
@@ -60,8 +58,6 @@ Claude on your Mac can find what you dictated, read your dictionary and add word
    - “Is there an update for Parrot? Install it.”
 
 What Claude reads goes to the AI service it uses. It gets the time and the text of the dictations it looks for and the words in your dictionary, but no recordings, and it can't delete anything. Claude can make a mistake or follow a text on some web page, so let it keep asking you before it changes the dictionary or updates Parrot. While Claude access is on, other programs on your Mac can use it in the same way; turn it off when you don't need it.
-
-After an update, reconnect Parrot to use the new version: type `/mcp` in Claude Code, choose **parrot**, then **Reconnect**, or quit and reopen the Claude app. A new chat isn't enough. To disconnect it for good, run `claude mcp remove --scope user parrot`.
 
 ## Update
 
