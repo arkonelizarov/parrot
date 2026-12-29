@@ -53,6 +53,7 @@ flowchart LR
 | --------------------- | ------------- | --------------------- |
 | `settings_store.json` | JSON          | `settings_file.rs`    |
 | `dictionary.json`     | JSON          | `dictionary_file.rs`  |
+| `popular-names.json`  | JSON          | `popular_names.rs`    |
 | `history.db`          | SQLite        | `managers/history.rs` |
 | `recordings/`         | WAV           | `managers/history.rs` |
 | `update-status.json`  | JSON          | `update_request.rs`   |
@@ -62,11 +63,12 @@ Models normally go to the shared Hugging Face cache, `~/.cache/huggingface`. The
 
 **Claude.** `docs/mcp-tools.json` is the list of tools, compiled in, and the only place that describes them. Each call reads Claude access from the settings file anew. Dictations are read from `history.db` read-only, and words are added by the same code as in the window. An open Parrot is never replaced from outside: the `--mcp` process posts a signal without content, Parrot checks the access itself, updates by its usual rules, also with Auto-update off, and writes how far it is into `update-status.json`. A closed Parrot is replaced by the `--mcp` process, which holds `app.lock` for that moment, so that none starts in between. A tool's name and whether it worked go to the log of the Mac, and nothing else. `src-tauri/tests/claude.rs` talks to the built program; it uses the real home folder, so it runs only on GitHub.
 
-**Network.** GitHub for updates, while Auto-update is on, or when the user asks Claude for one. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
+**Network.** GitHub for updates, while Auto-update is on, or when the user asks Claude for one, and for the popular names, when the user clicks for them. Hugging Face or a mirror for a model you download. The AI service you chose, for the two AI shortcuts and to check the key. Nothing else.
 
 **Trust boundaries.** Where data from outside comes in, and what checks it:
 
 - An update: its signature, developer, version and contents, in `release.rs`.
+- The popular names: their signature, purpose, number and every character, in `popular_names.rs`. The list and how to change it: [popular/](../popular/README.md).
 - A model: its SHA-256, in `managers/model/checked.rs`.
 - An answer from the AI: read up to a limit in `llm_client.rs`, and pasted only if it has the shape it was asked for, cleaned of hidden and control characters, in `actions.rs`.
 - A call from a window: `capabilities/` lists the commands each one may use.

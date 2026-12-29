@@ -26,6 +26,7 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 - 2.6. A speech model from the catalog is checked before Parrot opens it.
 - 2.7. Parrot does not record what you type.
 - 2.8. Claude can read your dictated texts and your dictionary, add words to it and update Parrot only while you keep Claude access on. It is off at first. Claude gets no recordings and can't delete anything.
+- 2.9. The list of popular names is taken only if it is signed with Parrot's key, and it never replaces ordinary words.
 
 ## 3. What is stored
 
@@ -43,6 +44,7 @@ The short version, for Parrot on a Mac. All the rules: [SECURITY-STANDARD.md](SE
 - 5.1. A storage of speech models, for the model.
 - 5.2. The AI service you chose, only when you use it.
 - 5.3. GitHub, when you ask Claude to update Parrot, even with Auto-update off.
+- 5.4. GitHub, when you click to download the popular names. The request says nothing about you or your words.
 
 ## 6. What this does not protect from
 

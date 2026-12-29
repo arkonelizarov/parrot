@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, type DictionaryWord } from "@/bindings";
+import { PopularNames } from "@/components/dictionary/PopularNames";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDelete } from "@/components/ui/ConfirmDelete";
 import { IconButton } from "@/components/ui/IconButton";
@@ -259,6 +260,7 @@ export const DictionaryView: React.FC = () => {
   return (
     <>
       <AddWord onWords={onWords} />
+      <PopularNames />
       {words?.length ? (
         <ul className="divide-y divide-line rounded-[10px] border border-line bg-card">
           {words.map((entry) => (

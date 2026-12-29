@@ -199,9 +199,60 @@ fn tidy_one(entry: DictionaryWord) -> Result<DictionaryWord, String> {
     tidy(vec![entry])?.pop().ok_or("not-a-word".into())
 }
 
-/// `text` with everything that was meant as one of `words` written like it.
-pub fn apply(text: &str, words: &[DictionaryWord]) -> String {
-    if words.is_empty() {
+/// Names that aren't the user's own. They take the place only of exactly what they are
+/// heard as, never of what sounds like it, or ordinary speech would change.
+#[derive(Debug, Default, PartialEq)]
+pub struct ExactNames {
+    /// The name for each thing heard, whose tokens have one space between them.
+    names: HashMap<String, String>,
+    /// The most tokens in a thing heard.
+    longest: usize,
+}
+
+impl ExactNames {
+    /// `None` if a name is there twice, or two things heard are the same or nothing.
+    pub fn new(entries: &[DictionaryWord]) -> Option<Self> {
+        let mut all = Self::default();
+        let mut words = HashSet::new();
+        for DictionaryWord { word, heard } in entries {
+            if !can_be_said(word) || !words.insert(word.to_lowercase()) {
+                return None;
+            }
+            for phrase in heard {
+                let tokens = tokens(phrase);
+                let phrase = all_of(&tokens);
+                all.longest = all.longest.max(tokens.len());
+                if tokens.is_empty() || all.names.insert(phrase, word.clone()).is_some() {
+                    return None;
+                }
+            }
+        }
+        Some(all)
+    }
+
+    /// The name that the first of `tokens` begin, and how many of them it takes.
+    fn first_in(&self, text: &str, tokens: &[Token]) -> Option<(usize, &str)> {
+        (1..=self.longest.min(tokens.len()))
+            .take_while(|&count| {
+                count == 1 || joined(&text[tokens[count - 2].end..tokens[count - 1].start])
+            })
+            .filter(|&count| {
+                place_in_address(text, tokens[0].start, tokens[count - 1].end) != Place::Part
+            })
+            .filter_map(|count| Some((count, self.names.get(&all_of(&tokens[..count]))?.as_str())))
+            .last()
+    }
+}
+
+fn all_of(tokens: &[Token]) -> String {
+    let words: Vec<&str> = tokens.iter().map(|token| token.lower.as_str()).collect();
+    words.join(" ")
+}
+
+/// `text` with everything that was meant as one of `words` written like it, and then
+/// `names` in what is left.
+pub fn apply(text: &str, words: &[DictionaryWord], names: &ExactNames) -> String {
+    if words.is_empty() && names.names.is_empty() {
         return text.to_string();
     }
     let dictionary: Vec<Compiled> = words.iter().map(Compiled::new).collect();
@@ -235,7 +286,17 @@ pub fn apply(text: &str, words: &[DictionaryWord]) -> String {
     let (mut written, mut at) = (0, 0);
     while at < tokens.len() {
         let Some(this) = &found[at] else {
-            at += 1;
+            // Up to the next of the user's words, which come first.
+            let next = found[at..].iter().take(names.longest);
+            let free = next.take_while(|word| word.is_none()).count();
+            let Some((count, name)) = names.first_in(text, &tokens[at..at + free]) else {
+                at += 1;
+                continue;
+            };
+            result.push_str(&text[written..tokens[at].start]);
+            result.push_str(name);
+            at += count;
+            written = tokens[at - 1].end;
             continue;
         };
         // "и Interlink" sounds much like "Interlink": leave the "и" alone.
@@ -809,6 +870,10 @@ fn sounds(word: &str, reading: Reading) -> Vec<char> {
 mod tests {
     use super::*;
 
+    fn apply(text: &str, words: &[DictionaryWord]) -> String {
+        super::apply(text, words, &ExactNames::default())
+    }
+
     fn word(word: &str, heard: &[&str]) -> DictionaryWord {
         DictionaryWord {
             word: word.into(),
@@ -1114,5 +1179,58 @@ mod tests {
         let took = started.elapsed();
         println!("{} words of text took {took:?}", text.split(' ').count());
         assert!(took.as_secs() < 5, "{took:?}");
+    }
+
+    fn names() -> ExactNames {
+        ExactNames::new(&[
+            word("GitHub", &["гитхаб", "гит хаб", "гитхабе", "github"]),
+            word("n8n", &["эн эйт эн"]),
+            word("Hub", &["хаб"]),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn names_take_the_place_only_of_exactly_what_they_are_heard_as() {
+        for (heard, written) in [
+            ("Это на гитхабе.", "Это на GitHub."),
+            ("Гит хаб, Гит-Хаб и хаб", "GitHub, GitHub и Hub"),
+            ("Github: эн эйт эн", "GitHub: n8n"),
+            // At the beginning too, as the name is written.
+            ("Эн эйт эн упал", "n8n упал"),
+            // What only sounds like it stays.
+            ("гитхабы, гетхаб, гид хаб", "гитхабы, гетхаб, гид Hub"),
+            ("гит, хаб", "гит, Hub"),
+            // And so do addresses.
+            (
+                "github.com/a гитхаб@a.ru a/github",
+                "github.com/a гитхаб@a.ru a/github",
+            ),
+        ] {
+            assert_eq!(super::apply(heard, &[], &names()), written, "{heard}");
+        }
+    }
+
+    #[test]
+    fn the_users_words_come_before_the_names() {
+        let words = [word("Гитхаб", &[]), word("Voyk", &["эн"])];
+        assert_eq!(
+            super::apply("гитхаб, эн эйт эн, хаб", &words, &names()),
+            "Гитхаб, Voyk эйт Voyk, Hub"
+        );
+    }
+
+    #[test]
+    fn one_thing_heard_is_one_name() {
+        let refused = [
+            vec![word("A", &["а"]), word("B", &["А"])],
+            vec![word("A", &["а б", "а-б"])],
+            vec![word("A", &["а"]), word("a", &["б"])],
+            vec![word("A", &["..."])],
+            vec![word("...", &["а"])],
+        ];
+        for entries in refused {
+            assert_eq!(ExactNames::new(&entries), None, "{entries:?}");
+        }
     }
 }

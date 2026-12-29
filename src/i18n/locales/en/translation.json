@@ -87,7 +87,18 @@
       "tooLong": "That's too long for a word. Up to 60 characters.",
       "tooMany": "The dictionary is full. Delete something first.",
       "notAWord": "A word can't have < > [ ] or hidden characters in it.",
-      "failed": "Couldn't save the dictionary. Try again."
+      "failed": "Couldn't save the dictionary. Try again.",
+      "popular": {
+        "title": "Popular names",
+        "off": "GitHub, Slack, iPhone and many more, spelled right. The list comes from GitHub.",
+        "on": "{{count}} names spelled right. Your own words come first.",
+        "download": "Download",
+        "downloading": "Downloading…",
+        "remove": "Remove popular names",
+        "failed": "Couldn't download the list. Check your internet and try again.",
+        "wrong": "The list on GitHub is damaged, so Parrot didn't take it. Try again later.",
+        "notSaved": "Couldn't save that. Try again."
+      }
     },
     "history": {
       "title": "History",

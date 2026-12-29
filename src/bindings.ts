@@ -395,6 +395,31 @@ async removeWord(word: string) : Promise<Result<DictionaryWord[], string>> {
 }
 },
 /**
+ * How many popular names there are. None before the user downloads the list.
+ */
+async countPopularNames() : Promise<number> {
+    return await TAURI_INVOKE("count_popular_names");
+},
+/**
+ * Only for the click on the button. Returns how many names there are now.
+ */
+async downloadPopularNames() : Promise<Result<number, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("download_popular_names") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async removePopularNames() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_popular_names") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Temporarily unregister all bindings while the user is recording a
  * shortcut in the UI. This avoids firing actions while keys are recorded.
  */

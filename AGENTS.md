@@ -70,6 +70,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `paste_tx/borrowed.rs` - Takes the clipboard for a paste and gives back what was on it (macOS)
 - `dictionary.rs` - The user's own words: finds them in a transcript by how they sound, in Russian or English letters
 - `dictionary_file.rs` - Those words on the disk. Several processes may change them, so every change takes a lock and changes only its word
+- `popular_names.rs` - The list of well-known names from GitHub (`popular/`), downloaded only with a click. Replaces only exactly what is in it, and is never mixed with the user's own words
 - `autostart.rs` - Auto-launch. What macOS says is what the windows show, not the saved setting
 - `settings.rs` - Application settings management; `settings_file.rs` reads and writes the file, and keeps a damaged one
 - `rewrite.rs` - The two AI shortcuts: their prompts (texts in `prompts/`), and the API key they need
@@ -80,7 +81,7 @@ Handy is a cross-platform desktop speech-to-text application built with Tauri 2.
 - `renamed.rs` - Takes over what Parrot kept as `co.superdone.say`, up to 0.3.1
 - `secrets.rs` - The AI key, in the macOS Keychain. Never write it to the settings
 - `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
-- `updates.rs` - With Auto-update on, checks GitHub for a newer Parrot and installs it by itself while nobody is using the app. With it off, nothing may contact GitHub, except when the user asks Claude for an update
+- `updates.rs` - With Auto-update on, checks GitHub for a newer Parrot and installs it by itself while nobody is using the app. With it off, nothing may contact GitHub, except when the user asks Claude for an update or clicks to download the popular names
 - `log_file.rs` - The log on macOS, never readable by other users of the Mac
 - `release.rs` - Finds, checks and installs an update, without Tauri. The two apps change places in one step (macOS)
 - `reopen.rs` - Starts Parrot again after an update and makes sure that it runs (macOS)
