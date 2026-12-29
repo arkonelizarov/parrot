@@ -4,7 +4,7 @@
 
 # Parrot
 
-**Dictation for the Mac, in Russian and English.**
+**Say it messy. Claude gets it clean. Dictation for the Mac, in Russian and English.**
 
 Parrot is a free, open-source dictation app for the Mac. Press a shortcut, talk, and the text appears where your cursor is. Speech is recognized on the Mac itself.
 
